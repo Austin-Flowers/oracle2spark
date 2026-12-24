@@ -1,0 +1,13 @@
+{
+ "train": {
+  "written": 11000,
+  "kept": 10034,
+  "no rows on either seed": 948,
+  "different answers": 18
+ },
+ "dev": {
+  "written": 330,
+  "kept": 300,
+  "no rows on either seed": 30
+ }
+}

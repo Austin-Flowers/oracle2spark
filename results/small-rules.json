@@ -1,0 +1,640 @@
+{
+ "translator": "small-rules",
+ "tasks": 105,
+ "right": 18,
+ "wrong": 36,
+ "error": 51,
+ "seconds_per_query": 0.47,
+ "answers": [
+  {
+   "task": "concat-null",
+   "outcome": "right",
+   "sql": "SELECT customer_id, CONCAT(coalesce(full_name, ''), ' (', coalesce(nickname, ''), ')') AS label\nFROM customers",
+   "detail": ""
+  },
+  {
+   "task": "concat-all-null",
+   "outcome": "wrong",
+   "sql": "WITH work_orders AS (\n    SELECT \n        order_id,\n        CASE \n            WHEN LENGTH(summary) = 0 THEN 'N/A'\n            ELSE SUBSTR(summary, 1, 0)\n        END AS s\n    FROM \n        work_orders\n)\nSELECT * FROM work_orders",
+   "detail": "expected 70 rows, got 70. missing: (1, '  padded  '); (2, 'call 555-0142 first'); (5, '100% ok'). unexpected: (1, ''); (2, ''); (5, '')"
+  },
+  {
+   "task": "greatest-null",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_costs AS (\n    SELECT \n        order_id,\n        GREATEST(parts_cost, labor_cost) AS top_cost,\n        LEAST(parts_cost, labor_cost) AS low_cost\n    FROM \n        work_orders\n),\ntop_and_low_costs AS (\n    SELECT \n        order_id,\n        top_cost,\n        low_cost,\n        CASE \n            WHEN top_cost > low_cost THEN 'High'\n            ELSE 'Low'\n        END AS cost_category\n    FROM \n        work_orders_with_costs\n)\nSELECT \n    order_id,\n    top_cost,\n    low_cost,\n    cost_category\nFROM \n    top_and_low_costs",
+   "detail": "expected 3 columns, got 4"
+  },
+  {
+   "task": "order-asc-nulls",
+   "outcome": "wrong",
+   "sql": "SELECT customer_id, credit_limit \nFROM customers \nORDER BY credit_limit DESC, customer_id ASC",
+   "detail": "same rows, wrong order: row 1 should be (1, -15.5), is (2, 273.52)"
+  },
+  {
+   "task": "order-desc-nulls",
+   "outcome": "wrong",
+   "sql": "WITH work_orders AS (\n    SELECT \n        order_id,\n        closed_at,\n        ROW_NUMBER() OVER (ORDER BY closed_at DESC, order_id) AS rn\n    FROM \n        work_orders\n),\nfiltered_work_orders AS (\n    SELECT \n        order_id,\n        closed_at\n    FROM \n        work_orders\n    WHERE \n        rn = 1\n)\nSELECT \n    order_id,\n    closed_at\nFROM \n    filtered_work_orders",
+   "detail": "expected 70 rows, got 1. missing: (1, 2024-11-27 12:00:00); (2, NULL); (3, NULL)"
+  },
+  {
+   "task": "trim-to-null",
+   "outcome": "right",
+   "sql": "SELECT COUNT(*) AS n \nFROM readings \nWHERE coalesce(replace(estimated, 'Y'), '') = ''",
+   "detail": ""
+  },
+  {
+   "task": "empty-literal",
+   "outcome": "wrong",
+   "sql": "SELECT customer_id, COALESCE(nickname, '') AS nick \nFROM customers \nWHERE COALESCE(nickname, '') IS NULL OR nickname != ''",
+   "detail": "expected 11 rows, got 13. missing: (3, NULL); (8, NULL); (11, NULL). unexpected: (1, 'Gus'); (2, 'flux'); (4, 'dot')"
+  },
+  {
+   "task": "length-empty",
+   "outcome": "wrong",
+   "sql": "WITH t AS (\n    SELECT tech_id,\n           LENGTH(REPLACE(region, 'NORTH', '')) AS len\n    FROM technicians\n)\nSELECT * FROM t",
+   "detail": "expected 16 rows, got 16. missing: (3, NULL); (7, NULL); (8, NULL). unexpected: (3, 0); (7, 0); (8, 0)"
+  },
+  {
+   "task": "decode-null",
+   "outcome": "error",
+   "sql": "WITH customer_segments AS (\n    SELECT \n        CASE \n            WHEN segment IS NULL THEN 'none'\n            WHEN segment = 'RES' THEN 'home'\n            ELSE 'business'\n        END AS kind,\n        COUNT(*) AS n\n    FROM \n        customers\n    GROUP BY \n        CASE \n            WHEN segment IS NULL THEN 'none'\n            WHEN segment = 'RES' THEN 'home'\n            ELSE 'business'\n        END\n),\ncustomer_segments_with_null AS (\n    SELECT \n        CASE \n            WHEN segment IS NULL THEN 'none'\n            WHEN segment = 'RES' THEN 'home'\n            ELSE 'business'\n        END AS kind,\n        COUNT(*) AS n\n    FROM \n        customers\n)\nSELECT \n    kind,\n    n\nFROM \n    customer_segments\nUNION ALL\nSELECT \n    kind,\n    n\nFROM \n    customer_segments_with_null",
+   "detail": "[MISSING_GROUP_BY] The query does not include a GROUP BY clause. Add GROUP BY or turn it into the window functions using OVER clauses. SQLSTATE: 42803; line 19 pos 4;"
+  },
+  {
+   "task": "nvl2-sum",
+   "outcome": "right",
+   "sql": "WITH work_orders_with_status AS (\n    SELECT \n        status,\n        CASE WHEN closed_at IS NOT NULL THEN 1 ELSE 0 END AS closed,\n        CASE WHEN tech_id IS NOT NULL THEN 0 ELSE 1 END AS unassigned\n    FROM \n        work_orders\n),\nstatus_counts AS (\n    SELECT \n        status,\n        SUM(closed) AS closed_count,\n        SUM(unassigned) AS unassigned_count\n    FROM \n        work_orders_with_status\n    GROUP BY \n        status\n)\nSELECT \n    status,\n    closed_count,\n    unassigned_count\nFROM \n    status_counts",
+   "detail": ""
+  },
+  {
+   "task": "lnnvl",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_parts AS (\n    SELECT \n        order_id,\n        parts_cost,\n        CASE WHEN parts_cost > 100 THEN 1 ELSE 0 END AS has_parts\n    FROM \n        work_orders\n),\nhas_parts_count AS (\n    SELECT \n        SUM(has_parts) AS total_has_parts\n    FROM \n        work_orders_with_parts\n)\nSELECT \n    order_id\nFROM \n    work_orders_with_parts\nWHERE \n    total_has_parts > 0",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `total_has_parts` cannot be resolved. Did you mean one of the following? [`has_parts`, `parts_cost`, `order_id`]. SQLSTATE: 42703; line 20 pos 4;"
+  },
+  {
+   "task": "instr-nth",
+   "outcome": "right",
+   "sql": "WITH m AS (\n    SELECT \n        meter_id,\n        SUBSTR(serial_no, INSTR(serial_no, '-', 1, 1) + 1) AS suffix,\n        INSTR(serial_no, '0', 1, 2) AS second_zero\n    FROM meters\n)\nSELECT * FROM m",
+   "detail": ""
+  },
+  {
+   "task": "initcap-punctuation",
+   "outcome": "wrong",
+   "sql": "SELECT customer_id, INITCAP(LOWER(full_name)) AS nice \nFROM customers",
+   "detail": "expected 24 rows, got 24. missing: (1, \"Luis O'Brien\"); (4, \"Elena O'Brien\"); (6, \"Rosa O'Brien\"). unexpected: (1, \"Luis O'brien\"); (4, \"Elena O'brien\"); (6, \"Rosa O'brien\")"
+  },
+  {
+   "task": "substr-negative",
+   "outcome": "right",
+   "sql": "SELECT customer_id, \n       COALESCE(SUBSTR(full_name, -4, 3), '') AS tail,\n       COALESCE(SUBSTR(full_name, 0, 3), '') AS head\nFROM customers",
+   "detail": ""
+  },
+  {
+   "task": "substr-past-start",
+   "outcome": "wrong",
+   "sql": "SELECT customer_id, coalesce(SUBSTR(nickname, -3), '') AS tail \nFROM customers \nWHERE nickname IS NOT NULL",
+   "detail": "expected 13 rows, got 13. missing: (9, NULL); (23, NULL). unexpected: (9, 'Cy'); (23, 'Cy')"
+  },
+  {
+   "task": "regexp-substr-nth",
+   "outcome": "error",
+   "sql": "WITH split_notes AS (\n    SELECT reading_id,\n           REGEXP_SUBSTR(reader_note, '[^,]+', 1, 2) AS part2\n    FROM readings\n    WHERE reader_note IS NOT NULL\n),\nfiltered_parts AS (\n    SELECT reading_id, part2\n    FROM split_notes\n    WHERE part2 IN ('Part A', 'Part B') -- Replace with your actual list of parts\n)\nSELECT reading_id, part2\nFROM filtered_parts",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `regexp_substr` requires 2 parameters but the actual number is 4. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 3 pos 11"
+  },
+  {
+   "task": "regexp-posix",
+   "outcome": "wrong",
+   "sql": "WITH masked_readings AS (\n    SELECT \n        reading_id,\n        REGEXP_REPLACE(reader_note, '[[:digit:]]+', '#') AS masked\n    FROM \n        readings\n    WHERE \n        REGEXP_LIKE(reader_note, '[[:digit:]]')\n),\nfiltered_readings AS (\n    SELECT \n        reading_id,\n        masked\n    FROM \n        masked_readings\n    WHERE \n        masked IS NOT NULL\n)\nSELECT * FROM filtered_readings",
+   "detail": "expected 32 rows, got 59. missing: (4, 'ref A#, B#'); (6, 'ref A#, B#'); (11, 'ref A#, B#'). unexpected: (1, '#a#e locke#'); (2, '#a#e locke#'); (3, '  pa#e#  ')"
+  },
+  {
+   "task": "regexp-ignore-case",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT order_id\n    FROM work_orders\n    WHERE REGEXP_LIKE(summary, '^(dog|GATE)', 'i')\n),\nfiltered_work_orders AS (\n    SELECT order_id\n    FROM work_orders\n    WHERE order_id IN (\n        SELECT order_id\n        FROM work_orders\n        GROUP BY order_id\n        HAVING COUNT(*) > 1\n    )\n)\nSELECT order_id\nFROM filtered_work_orders",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `regexp_like` requires 2 parameters but the actual number is 3. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 4 pos 10"
+  },
+  {
+   "task": "regexp-count",
+   "outcome": "wrong",
+   "sql": "WITH vowels AS (\n    SELECT \n        order_id,\n        SUM(CASE WHEN REGEXP_LIKE(summary, '[aeiou]') THEN 1 ELSE 0 END) AS vowels\n    FROM \n        work_orders\n    GROUP BY \n        order_id\n)\nSELECT * FROM vowels",
+   "detail": "expected 70 rows, got 70. missing: (1, 2); (2, 2); (3, NULL). unexpected: (1, 1); (2, 1); (3, 0)"
+  },
+  {
+   "task": "translate-delete",
+   "outcome": "error",
+   "sql": "WITH m AS (\n    SELECT meter_id,\n           COALESCE(TO_CHAR(serial_no, 'XX'), '') AS t\n    FROM meters\n)\nSELECT * FROM m",
+   "detail": "[INVALID_FORMAT.WRONG_NUM_DIGIT] The format is invalid: 'XX'. The format string requires at least one number digit. SQLSTATE: 42601; line 3 pos 20;"
+  },
+  {
+   "task": "like-escape",
+   "outcome": "error",
+   "sql": "WITH filtered_readings AS (\n    SELECT reading_id\n    FROM readings\n    WHERE coalesce(reader_note, '') LIKE '%\\_%' ESCAPE '\\'\n      OR coalesce(reader_note, '') LIKE '100!%%' ESCAPE '!'\n)\nSELECT * FROM filtered_readings",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near '100'. SQLSTATE: 42601 (line 5, pos 41)"
+  },
+  {
+   "task": "trim-both",
+   "outcome": "wrong",
+   "sql": "WITH m AS (\n    SELECT \n        meter_id,\n        TRIM(LEADING 'A' FROM serial_no) AS a,\n        RTRIM(serial_no, '0123456789') AS b,\n        LTRIM(serial_no, 'ABC0') AS c\n    FROM meters\n)\nSELECT * FROM m",
+   "detail": "expected 40 rows, got 40. missing: (1, 'B065-19', 'B065-', '65-19'); (2, 'B079-18', 'B079-', '79-18'); (3, '065-2', 'A065-', '65-2'). unexpected: (1, 'B065-19', '012345678', 'ABC0'); (2, 'B079-18', '0123456', 'ABC0'); (3, '065-2', '0123456789', 'BC0')"
+  },
+  {
+   "task": "lpad-number",
+   "outcome": "wrong",
+   "sql": "SELECT CONCAT(COALESCE(METER_ID, ''), '/', COALESCE(CUSTOMER_ID, '')) AS code\nFROM METERS",
+   "detail": "expected 40 rows, got 40. missing: ('000001/22'); ('000002/17'); ('000003/8'). unexpected: ('1/22'); ('10/13'); ('11/15')"
+  },
+  {
+   "task": "split-last-name",
+   "outcome": "wrong",
+   "sql": "WITH tech_names AS (\n    SELECT \n        CONCAT(\n            COALESCE(SUBSTR(tech_name, INSTR(tech_name, ' ') + 1), ''),\n            COALESCE(SUBSTR(tech_name, 1, INSTR(tech_name, ' ') - 1), '')\n        ) AS name,\n        tech_id\n    FROM \n        technicians\n),\nsorted_tech_names AS (\n    SELECT \n        name,\n        tech_id,\n        ROW_NUMBER() OVER (ORDER BY tech_id DESC) AS rn\n    FROM \n        tech_names\n)\nSELECT \n    name\nFROM \n    sorted_tech_names\nWHERE \n    rn = 1",
+   "detail": "expected 16 rows, got 1. missing: ('DE LA CRUZ, Jamal'); ('ITO, Hugo'); ('ITO, Luis'). unexpected: ('LopezJamal')"
+  },
+  {
+   "task": "date-minus-date",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_days_open AS (\n    SELECT \n        order_id,\n        closed_at - opened_at AS days_open\n    FROM \n        work_orders\n    WHERE \n        closed_at IS NOT NULL\n),\ndays_open_descending AS (\n    SELECT \n        order_id,\n        days_open,\n        ROW_NUMBER() OVER (ORDER BY days_open DESC) AS rn\n    FROM \n        work_orders_with_days_open\n)\nSELECT \n    order_id,\n    days_open\nFROM \n    days_open_descending\nWHERE \n    rn = 1",
+   "detail": "expected 44 rows, got 1. missing: (1, -60.84520833333333333333333333333333333333); (4, 288); (5, 20). unexpected: (63, ('interval', 53222400.0))"
+  },
+  {
+   "task": "date-hours",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_status AS (\n    SELECT \n        status,\n        SUM(CASE WHEN closed_at IS NOT NULL THEN 1 ELSE 0 END) AS num_closed,\n        SUM(CASE WHEN closed_at IS NULL THEN 1 ELSE 0 END) AS num_opened\n    FROM \n        work_orders\n    GROUP BY \n        status\n),\navg_hours_per_status AS (\n    SELECT \n        status,\n        AVG(num_closed * 24 / num_opened) AS avg_hours\n    FROM \n        work_orders_with_status\n    GROUP BY \n        status\n)\nSELECT \n    status,\n    COALESCE(avg_hours, 0) AS avg_hours\nFROM \n    avg_hours_per_status",
+   "detail": "expected 4 rows, got 4. missing: ('CANCELLED', -51.21); ('DONE', -363.15); ('HOLD', -2168.53). unexpected: ('CANCELLED', 132.0); ('DONE', 18.666666666666668); ('HOLD', 34.666666666666664)"
+  },
+  {
+   "task": "date-plus-fraction",
+   "outcome": "error",
+   "sql": "WITH readings_with_time AS (\n    SELECT \n        reading_id,\n        read_at,\n        read_at + INTERVAL '1/24' HOUR AS an_hour_later,\n        read_at - INTERVAL '7' DAY AS week_before\n    FROM \n        readings\n),\ntime_shifted_readings AS (\n    SELECT \n        reading_id,\n        an_hour_later,\n        week_before\n    FROM \n        readings_with_time\n    WHERE \n        an_hour_later IS NOT NULL AND week_before IS NOT NULL\n)\nSELECT * FROM time_shifted_readings",
+   "detail": "[INVALID_INTERVAL_FORMAT.INVALID_VALUE] Error parsing ' 1/24 HOUR' to interval. Please ensure that the value provided is in a valid format for defining an interval. You can reference the documentation for the correct format. Invalid value 1/24. SQLSTATE: 22006"
+  },
+  {
+   "task": "trunc-day-filter",
+   "outcome": "error",
+   "sql": "WITH work_orders_filtered AS (\n    SELECT \n        order_id,\n        meter_id,\n        tech_id,\n        status,\n        opened_at,\n        closed_at,\n        parts_cost,\n        labor_cost,\n        summary\n    FROM \n        work_orders\n    WHERE \n        TRUNC(opened_at) BETWEEN DATE '2024-02-01' AND DATE '2024-02-29'\n),\nwork_orders_count AS (\n    SELECT \n        COUNT(*) AS n\n    FROM \n        work_orders_filtered\n)\nSELECT \n    n\nFROM \n    work_orders_count",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `trunc` requires 2 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 15 pos 8"
+  },
+  {
+   "task": "between-date-time",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT order_id\n    FROM work_orders\n    WHERE opened_at >= TO_TIMESTAMP('2024-01-31', 'YYYY-MM-DD')\n      AND opened_at <= TO_TIMESTAMP('2024-04-30', 'YYYY-MM-DD')\n)\nSELECT order_id\nFROM work_orders",
+   "detail": "[INVALID_DATETIME_PATTERN.WITH_SUGGESTION] Unrecognized datetime pattern: 'YYYY-MM-DD'. You can form a valid datetime pattern with the guide from 'https://spark.apache.org/docs/latest/sql-ref-datetime-pattern.html'. SQLSTATE: 22007"
+  },
+  {
+   "task": "add-months-end",
+   "outcome": "wrong",
+   "sql": "WITH m AS (\n    SELECT meter_id, \n           ADD_MONTHS(installed_on, 1) AS due \n    FROM meters\n)\nSELECT * FROM m",
+   "detail": "expected 40 rows, got 40. missing: (4, 2024-03-31 00:00:00); (10, 2023-03-31 00:00:00); (24, 2023-12-31 00:00:00). unexpected: (4, 2024-03-29 00:00:00); (10, 2023-03-28 00:00:00); (24, 2023-12-30 00:00:00)"
+  },
+  {
+   "task": "add-months-time",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_earlier AS (\n    SELECT \n        order_id,\n        ADD_MONTHS(opened_at, -3) AS earlier\n    FROM \n        work_orders\n    WHERE \n        opened_at <> LAST_DAY(opened_at)\n),\nwork_orders_with_earlier_and_closed AS (\n    SELECT \n        wo.order_id,\n        wo.opened_at,\n        wo.closed_at,\n        wo.status,\n        wo.parts_cost,\n        wo.labor_cost,\n        wo.summary\n    FROM \n        work_orders_with_earlier wo\n    LEFT JOIN \n        work_orders wo2 ON wo.order_id = wo2.order_id AND wo2.status = 'CLOSED'\n    WHERE \n        wo2.order_id IS NULL\n)\nSELECT \n    wo.order_id,\n    wo.opened_at,\n    wo.closed_at,\n    wo.status,\n    wo.parts_cost,\n    wo.labor_cost,\n    wo.summary\nFROM \n    work_orders_with_earlier_and_closed wo",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `wo`.`opened_at` cannot be resolved. Did you mean one of the following? [`wo2`.`opened_at`, `wo2`.`closed_at`, `wo2`.`meter_id`, `wo`.`order_id`, `wo`.`earlier`]. SQLSTATE: 42703; line 13 pos 8;"
+  },
+  {
+   "task": "last-day-time",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_month_ends AS (\n    SELECT \n        order_id,\n        LAST_DAY(opened_at) AS month_end\n    FROM \n        work_orders\n),\nwork_orders_with_monthly_data AS (\n    SELECT \n        wo.order_id,\n        wo.opened_at,\n        wo.closed_at,\n        wo.parts_cost,\n        wo.labor_cost,\n        wo.summary,\n        wo.status,\n        wo.meter_id,\n        wo.tech_id,\n        wo.opened_at + INTERVAL '1' MONTH AS next_month_opened_at\n    FROM \n        work_orders_with_month_ends wo\n    LEFT JOIN \n        meters m ON wo.meter_id = m.meter_id\n    WHERE \n        wo.next_month_opened_at <= CURRENT_DATE\n)\nSELECT \n    wo.order_id,\n    wo.month_end,\n    wo.opened_at,\n    wo.closed_at,\n    wo.parts_cost,\n    wo.labor_cost,\n    wo.summary,\n    wo.status,\n    wo.meter_id,\n    wo.tech_id,\n    wo.opened_at + INTERVAL '1' MONTH AS next_month_opened_at\nFROM \n    work_orders_with_monthly_data wo",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `wo`.`meter_id` cannot be resolved. Did you mean one of the following? [`m`.`meter_id`, `wo`.`order_id`, `m`.`meter_type`, `m`.`customer_id`, `wo`.`month_end`]. SQLSTATE: 42703; line 23 pos 20;"
+  },
+  {
+   "task": "months-between",
+   "outcome": "error",
+   "sql": "WITH m AS (\n    SELECT meter_id,\n           COALESCE(TO_CHAR(installed_on, 'YYYY-MM-DD'), '') AS installed_date,\n           COALESCE(TO_CHAR(removed_on, 'YYYY-MM-DD'), '') AS removed_date\n    FROM meters\n),\nr AS (\n    SELECT m.meter_id,\n           m.installed_date,\n           m.removed_date,\n           COALESCE(TO_CHAR(read_at, 'YYYY-MM-DD'), '') AS read_date,\n           COALESCE(TO_CHAR(estimated, 'YYYY-MM-DD'), '') AS estimated_date\n    FROM readings r\n    JOIN m ON r.meter_id = m.meter_id\n)\nSELECT m.meter_id,\n       ROUND((LEAST(COALESCE(r.read_date, ''), COALESCE(r.estimated_date, '')) - COALESCE(m.installed_date, '')) / 86400, 4) AS months\nFROM m\nLEFT JOIN r ON m.meter_id = r.meter_id AND (r.read_date IS NOT NULL OR r.estimated_date IS NOT NULL)",
+   "detail": "[INVALID_FORMAT.WRONG_NUM_DIGIT] The format is invalid: 'YYYY-MM-DD'. The format string requires at least one number digit. SQLSTATE: 42601; line 12 pos 20;"
+  },
+  {
+   "task": "trunc-iso-week",
+   "outcome": "wrong",
+   "sql": "WITH weekly_readings AS (\n    SELECT \n        TRUNC(read_at, 'IW') AS week,\n        COUNT(*) AS n\n    FROM \n        readings\n    GROUP BY \n        TRUNC(read_at, 'IW')\n),\nquarterly_readings AS (\n    SELECT \n        TRUNC(read_at, 'Q') AS quarter,\n        COUNT(*) AS n\n    FROM \n        readings\n    GROUP BY \n        TRUNC(read_at, 'Q')\n)\nSELECT \n    COALESCE(w.week, q.quarter) AS week_or_quarter,\n    COALESCE(w.n, q.n) AS n\nFROM \n    weekly_readings w\nFULL OUTER JOIN \n    quarterly_readings q ON w.week = q.quarter",
+   "detail": "expected 3 columns, got 2"
+  },
+  {
+   "task": "trunc-hour",
+   "outcome": "wrong",
+   "sql": "WITH daily_readings AS (\n    SELECT \n        TRUNC(read_at, 'HH24') AS hour,\n        SUM(usage_kwh) AS kwh\n    FROM \n        readings\n    GROUP BY \n        TRUNC(read_at, 'HH24')\n),\ndaily_totals AS (\n    SELECT \n        hour,\n        SUM(kwh) AS total_kwh\n    FROM \n        daily_readings\n    GROUP BY \n        hour\n)\nSELECT \n    hour,\n    total_kwh\nFROM \n    daily_totals\nORDER BY \n    hour DESC",
+   "detail": "expected 138 rows, got 1. missing: (2023-02-28 00:00:00, NULL); (2023-02-28 12:00:00, 15.25); (2023-02-28 22:00:00, 4.25). unexpected: (NULL, 19633.08)"
+  },
+  {
+   "task": "next-day",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_friday AS (\n    SELECT \n        order_id,\n        NEXT_DAY(opened_at, 'FRIDAY') AS friday\n    FROM \n        work_orders\n)\nSELECT * FROM work_orders_with_friday",
+   "detail": "expected 70 rows, got 70. missing: (1, 2025-01-31 08:17:06); (2, 2024-08-02 12:00:00); (3, 2025-01-24 12:00:00). unexpected: (1, 2025-01-31 00:00:00); (2, 2024-08-02 00:00:00); (3, 2025-01-24 00:00:00)"
+  },
+  {
+   "task": "round-date",
+   "outcome": "error",
+   "sql": "WITH nearest_days AS (\n    SELECT \n        reading_id,\n        COALESCE(TO_CHAR(read_at, 'YYYY-MM-DD'), '') AS nearest_day\n    FROM \n        readings\n)\nSELECT * FROM nearest_days",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "extract-parts",
+   "outcome": "right",
+   "sql": "WITH customer_years AS (\n    SELECT \n        EXTRACT(YEAR FROM signup_date) AS year,\n        EXTRACT(MONTH FROM signup_date) AS month,\n        COUNT(*) AS count\n    FROM \n        customers\n    GROUP BY \n        EXTRACT(YEAR FROM signup_date),\n        EXTRACT(MONTH FROM signup_date)\n),\nordered_years AS (\n    SELECT \n        year,\n        month,\n        count,\n        ROW_NUMBER() OVER (PARTITION BY year, month ORDER BY count DESC) AS rn\n    FROM \n        customer_years\n)\nSELECT \n    year,\n    month,\n    count\nFROM \n    ordered_years\nWHERE \n    rn = 1",
+   "detail": ""
+  },
+  {
+   "task": "interval-literal",
+   "outcome": "right",
+   "sql": "WITH deadlines AS (\n    SELECT \n        order_id,\n        opened_at + INTERVAL '1 12' DAY TO HOUR AS deadline\n    FROM \n        work_orders\n)\nSELECT * FROM deadlines",
+   "detail": ""
+  },
+  {
+   "task": "fiscal-year",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_fy AS (\n    SELECT \n        TO_CHAR(ADD_MONTHS(TRUNC(opened_at, 'MM'), 3), 'YYYY') AS fy,\n        COUNT(*) AS n\n    FROM \n        work_orders\n    GROUP BY \n        TO_CHAR(ADD_MONTHS(TRUNC(opened_at, 'MM'), 3), 'YYYY')\n),\nwork_orders_with_fy_ordered AS (\n    SELECT \n        fy,\n        n,\n        ROW_NUMBER() OVER (PARTITION BY fy ORDER BY n DESC) AS rn\n    FROM \n        work_orders_with_fy\n)\nSELECT \n    fy,\n    n\nFROM \n    work_orders_with_fy_ordered\nWHERE \n    rn = 1",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "to-char-minutes",
+   "outcome": "error",
+   "sql": "SELECT reading_id, TO_CHAR(read_at, 'yyyy-MM-dd HH24:MI:SS') AS t \nFROM readings",
+   "detail": "[INVALID_DATETIME_PATTERN.WITH_SUGGESTION] Unrecognized datetime pattern: 'yyyy-MM-dd HH24:MI:SS'. You can form a valid datetime pattern with the guide from 'https://spark.apache.org/docs/latest/sql-ref-datetime-pattern.html'. SQLSTATE: 22007"
+  },
+  {
+   "task": "to-char-month-name",
+   "outcome": "error",
+   "sql": "SELECT customer_id, \n       COALESCE(TO_CHAR(signup_date, 'FMMonth DD, YYYY'), '') AS nice\nFROM customers",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_WEEK_BASED_PATTERN] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "to-char-mon-upper",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_dates AS (\n    SELECT \n        TO_CHAR(opened_at, 'DD-MON-YY') AS date,\n        COUNT(*) AS count\n    FROM \n        work_orders\n    GROUP BY \n        TO_CHAR(opened_at, 'DD-MON-YY')\n),\ndate_ranges AS (\n    SELECT \n        date,\n        LAG(date) OVER (ORDER BY date) AS prev_date\n    FROM \n        work_orders_with_dates\n)\nSELECT \n    date,\n    COALESCE(count, 0) AS n\nFROM \n    date_ranges\nWHERE \n    prev_date IS NOT NULL",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `count` cannot be resolved. Did you mean one of the following? [`date`, `prev_date`]. SQLSTATE: 42703; line 19 pos 13;"
+  },
+  {
+   "task": "to-char-12h",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT \n        order_id,\n        TO_CHAR(opened_at, 'MM/DD/YYYY HH:MI AM') AS t\n    FROM \n        work_orders\n)\nSELECT * FROM work_orders",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_WEEK_BASED_PATTERN] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "to-char-weekday",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_dates AS (\n    SELECT \n        order_id,\n        TO_CHAR(opened_at, 'DY') AS dy,\n        TO_CHAR(opened_at, 'D') AS d\n    FROM \n        work_orders\n),\nwork_orders_with_nulls AS (\n    SELECT \n        order_id,\n        dy,\n        d,\n        COALESCE(dy, '') AS dy_null,\n        COALESCE(d, '') AS d_null\n    FROM \n        work_orders_with_dates\n)\nSELECT \n    order_id,\n    dy_null,\n    d_null\nFROM \n    work_orders_with_nulls",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "to-char-quarter",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_dates AS (\n    SELECT \n        order_id,\n        TO_CHAR(opened_at, 'YYYY-Q\"Q\"') AS q,\n        TO_CHAR(opened_at, 'DDD') AS doy\n    FROM \n        work_orders\n),\nwork_orders_with_q_and_doy AS (\n    SELECT \n        order_id,\n        q,\n        doy,\n        ROW_NUMBER() OVER (PARTITION BY q ORDER BY doy DESC) AS rn\n    FROM \n        work_orders_with_dates\n)\nSELECT \n    order_id,\n    q,\n    doy\nFROM \n    work_orders_with_q_and_doy\nWHERE \n    rn = 1",
+   "detail": "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_WEEK_BASED_PATTERN] You may get a different result due to the upgrading to Spark >= 3.0:"
+  },
+  {
+   "task": "to-char-money",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_cost AS (\n    SELECT \n        order_id,\n        COALESCE(TO_CHAR(labor_cost, 'FM999,990.00'), '') AS cost\n    FROM \n        work_orders\n)\nSELECT * FROM work_orders_with_cost",
+   "detail": "[INVALID_FORMAT.UNEXPECTED_TOKEN] The format is invalid: 'FM999,990.00'. Found the unexpected character 'F'' in the format string; the structure of the format string must match: `[MI|S]` `[$]` `[0|9|G|,]*` `[.|D]` `[0|9]*` `[$]` `[PR|MI|S]`. SQLSTATE: 42601; line 4 pos 17;"
+  },
+  {
+   "task": "to-char-number-plain",
+   "outcome": "error",
+   "sql": "WITH bonus_rates AS (\n    SELECT tech_id, bonus_pct\n    FROM technicians\n    WHERE bonus_pct >= 1\n),\nordered_bonus_rates AS (\n    SELECT tech_id, bonus_pct,\n           ROW_NUMBER() OVER (ORDER BY bonus_pct DESC) AS rn\n    FROM bonus_rates\n)\nSELECT tech_id, 'rate ' || TO_CHAR(bonus_pct) AS r\nFROM ordered_bonus_rates\nWHERE rn = 1",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `to_char` requires 2 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 11 pos 27"
+  },
+  {
+   "task": "to-date-parse",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT order_id\n    FROM work_orders\n    WHERE opened_at >= TO_TIMESTAMP('2024-03-15 06:30:00', 'YYYY-MM-DD HH24:MI')\n)\nSELECT order_id\nFROM work_orders",
+   "detail": "[INVALID_DATETIME_PATTERN.WITH_SUGGESTION] Unrecognized datetime pattern: 'YYYY-MM-DD HH24:MI'. You can form a valid datetime pattern with the guide from 'https://spark.apache.org/docs/latest/sql-ref-datetime-pattern.html'. SQLSTATE: 22007"
+  },
+  {
+   "task": "to-number-text",
+   "outcome": "error",
+   "sql": "WITH m AS (\n    SELECT meter_id,\n           COALESCE(TO_NUMBER(SUBSTR(serial_no, 2, 3)), 0) + 1 AS next_no\n    FROM meters\n)\nSELECT * FROM m",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `to_number` requires 2 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 3 pos 20"
+  },
+  {
+   "task": "seconds-of-day",
+   "outcome": "error",
+   "sql": "SELECT reading_id, TO_TIMESTAMP('00:' || TO_CHAR(read_at, 'SSSSS'), 'HH24MISSS') AS sec FROM readings",
+   "detail": "[INVALID_DATETIME_PATTERN.WITH_SUGGESTION] Unrecognized datetime pattern: 'HH24MISSS'. You can form a valid datetime pattern with the guide from 'https://spark.apache.org/docs/latest/sql-ref-datetime-pattern.html'. SQLSTATE: 22007"
+  },
+  {
+   "task": "round-half",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_details AS (\n    SELECT \n        o.order_id,\n        o.parts_cost,\n        o.labor_cost,\n        o.summary,\n        CASE \n            WHEN o.status = 'OPEN' THEN o.opened_at\n            ELSE o.closed_at\n        END AS last_activity_time\n    FROM \n        work_orders o\n),\nwork_orders_with_dates AS (\n    SELECT \n        wo.order_id,\n        wo.parts_cost,\n        wo.labor_cost,\n        wo.summary,\n        wo.last_activity_time,\n        DATE_TRUNC('day', wo.last_activity_time) AS last_activity_day\n    FROM \n        work_orders_with_details wo\n),\nwork_orders_with_segments AS (\n    SELECT \n        wo.order_id,\n        wo.parts_cost,\n        wo.labor_cost,\n        wo.summary,\n        wo.last_activity_day,\n        c.segment\n    FROM \n        work_orders_with_dates wo\n    JOIN \n        customers c ON wo.customer_id = c.customer_id\n)\nSELECT \n    wo.order_id,\n    ROUND(wo.parts_cost, 1) AS r1,\n    ROUND(wo.parts_cost) AS r0,\n    ROUND(wo.labor_cost, -1) AS r10\nFROM \n    work_orders_with_segments wo",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `wo`.`customer_id` cannot be resolved. Did you mean one of the following? [`c`.`customer_id`, `wo`.`order_id`, `wo`.`summary`, `c`.`segment`, `c`.`city`]. SQLSTATE: 42703; line 36 pos 23;"
+  },
+  {
+   "task": "trunc-number",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_dates AS (\n    SELECT \n        order_id,\n        TRUNC(parts_cost) AS t0,\n        TRUNC(labor_cost, 1) AS t1,\n        TRUNC(opened_at) AS odate,\n        TRUNC(closed_at) AS cdate\n    FROM \n        work_orders\n),\nwork_orders_with_dates_ordered AS (\n    SELECT \n        order_id,\n        t0,\n        t1,\n        odate,\n        cdate,\n        ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY odate DESC) AS rn\n    FROM \n        work_orders_with_dates\n)\nSELECT \n    order_id,\n    t0,\n    t1\nFROM \n    work_orders_with_dates_ordered\nWHERE \n    rn = 1",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `trunc` requires 2 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 4 pos 8"
+  },
+  {
+   "task": "mod-negative",
+   "outcome": "right",
+   "sql": "WITH work_orders_with_mod AS (\n    SELECT \n        order_id,\n        MOD(FLOOR(labor_cost), 7) AS m\n    FROM \n        work_orders\n)\nSELECT * FROM work_orders_with_mod",
+   "detail": ""
+  },
+  {
+   "task": "mod-zero",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE cte AS (\n    SELECT reading_id, MOD(reading_id, MOD(reading_id, 3)) AS m\n    FROM readings\n    UNION ALL\n    SELECT r.reading_id, MOD(r.reading_id, MOD(r.reading_id, 3)) AS m\n    FROM readings r\n    JOIN cte cr ON r.reading_id = cr.reading_id + 1\n)\nSELECT * FROM cte",
+   "detail": "[REMAINDER_BY_ZERO] Remainder by zero. Use `try_mod` to tolerate divisor being 0 and return NULL instead. If necessary set \"spark.sql.ansi.enabled\" to \"false\" to bypass this error. SQLSTATE: 22012"
+  },
+  {
+   "task": "divide-guard",
+   "outcome": "error",
+   "sql": "WITH MeterReadings AS (\n    SELECT \n        r.meter_id,\n        SUM(r.usage_kwh) / COUNT(DISTINCT CASE WHEN r.reader_note IS NOT NULL THEN r.reader_note END) AS per_note\n    FROM \n        readings r\n    GROUP BY \n        r.meter_id\n),\nMeterReadingsWithNulls AS (\n    SELECT \n        mr.meter_id,\n        mr.per_note,\n        COALESCE(NULLIF(mr.per_note, 0), 0) AS adjusted_per_note\n    FROM \n        MeterReadings mr\n)\nSELECT \n    mrw.meter_id,\n    mrw.adjusted_per_note\nFROM \n    MeterReadingsWithNulls mrw",
+   "detail": "[DIVIDE_BY_ZERO] Division by zero. Use `try_divide` to tolerate divisor being 0 and return NULL instead. If necessary set \"spark.sql.ansi.enabled\" to \"false\" to bypass this error. SQLSTATE: 22012"
+  },
+  {
+   "task": "integer-divide",
+   "outcome": "error",
+   "sql": "WITH work_orders_summary AS (\n    SELECT \n        status,\n        COUNT(*) / 7 AS weekly,\n        TRUNC(COUNT(*) / 7) AS whole\n    FROM \n        work_orders\n    GROUP BY \n        status\n),\nweekly_counts AS (\n    SELECT \n        status,\n        SUM(weekly) OVER (PARTITION BY status ORDER BY whole DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS total_weekly\n    FROM \n        work_orders_summary\n)\nSELECT \n    status,\n    total_weekly\nFROM \n    weekly_counts",
+   "detail": "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `trunc` requires 2 parameters but the actual number is 1. Please, refer to 'https://spark.apache.org/docs/latest/sql-ref-functions.html' for a fix. SQLSTATE: 42605; line 5 pos 8"
+  },
+  {
+   "task": "power-sqrt",
+   "outcome": "wrong",
+   "sql": "WITH hours AS (\n    SELECT \n        tech_id,\n        POWER(hourly_rate, 2) AS p,\n        SQRT(ABS(hourly_rate)) AS s,\n        SIGN(hourly_rate) AS g\n    FROM \n        technicians\n),\npower_hours AS (\n    SELECT \n        tech_id,\n        p * p AS pp,\n        s * s AS ss,\n        g * g AS gg\n    FROM \n        hours\n)\nSELECT \n    tech_id,\n    pp,\n    ss,\n    gg\nFROM \n    power_hours",
+   "detail": "expected 16 rows, got 16. missing: (1, 156.25, 3.5355, 1); (2, 996443.17, 31.5946, 1); (3, 33.06, 2.3979, 1). unexpected: (1, 24414.0625, 12.500000000000002, 1.0); (2, 992898987851.0309, 998.22, 1.0); (3, 1093.12890625, 5.749999999999999, 1.0)"
+  },
+  {
+   "task": "width-bucket",
+   "outcome": "error",
+   "sql": "WITH usage_buckets AS (\n    SELECT \n        CASE \n            WHEN usage_kwh IS NOT NULL THEN \n                WIDTH_BUCKET(usage_kwh, 0, 1000, 5)\n            ELSE \n                NULL\n        END AS bucket,\n        COUNT(*) AS count\n    FROM \n        readings\n    WHERE \n        usage_kwh IS NOT NULL\n    GROUP BY \n        bucket\n),\ntotal_usage AS (\n    SELECT \n        SUM(count) AS total_count\n    FROM \n        usage_buckets\n)\nSELECT \n    bucket,\n    total_count,\n    CASE \n        WHEN bucket IS NULL THEN 'NULL'\n        ELSE CAST(bucket AS VARCHAR2(10))\n    END AS bucket_str\nFROM \n    usage_buckets\nLEFT JOIN \n    total_usage ON usage_buckets.bucket = total_usage.total_count",
+   "detail": "[UNSUPPORTED_DATATYPE] Unsupported data type \"VARCHAR2(10)\". SQLSTATE: 0A000"
+  },
+  {
+   "task": "outer-plus",
+   "outcome": "error",
+   "sql": "WITH Customers AS (\n    SELECT customer_id, full_name, nickname, segment, city, signup_date, credit_limit, referred_by\n    FROM customers\n),\nMeters AS (\n    SELECT customer_id, serial_no, meter_type, installed_on, removed_on, multiplier\n    FROM meters\n)\nSELECT c.customer_id, m.meter_id\nFROM Customers c\nLEFT JOIN Meters m ON c.customer_id = m.customer_id",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `m`.`meter_id` cannot be resolved. Did you mean one of the following? [`m`.`meter_type`, `m`.`customer_id`, `c`.`city`, `c`.`customer_id`, `m`.`multiplier`]. SQLSTATE: 42703; line 9 pos 22;"
+  },
+  {
+   "task": "outer-plus-filter",
+   "outcome": "error",
+   "sql": "WITH Customers AS (\n    SELECT customer_id, full_name, nickname, segment, city, signup_date, credit_limit, referred_by\n    FROM customers\n),\nMeters AS (\n    SELECT customer_id, serial_no, meter_type, installed_on, removed_on, multiplier\n    FROM meters\n    WHERE meter_type = 'GAS'\n)\nSELECT c.customer_id, m.meter_id\nFROM Customers c\nJOIN Meters m ON c.customer_id = m.customer_id",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `m`.`meter_id` cannot be resolved. Did you mean one of the following? [`m`.`meter_type`, `m`.`customer_id`, `c`.`city`, `c`.`customer_id`, `m`.`multiplier`]. SQLSTATE: 42703; line 10 pos 22;"
+  },
+  {
+   "task": "outer-plus-chain",
+   "outcome": "wrong",
+   "sql": "WITH work_orders AS (\n    SELECT \n        o.order_id,\n        o.meter_id,\n        o.tech_id,\n        o.status,\n        o.opened_at,\n        o.closed_at,\n        o.parts_cost,\n        o.labor_cost,\n        o.summary\n    FROM \n        work_orders o\n),\ntechnicians AS (\n    SELECT \n        t.tech_id,\n        t.tech_name,\n        t.manager_id,\n        t.region,\n        t.hired_on,\n        t.hourly_rate,\n        t.bonus_pct\n    FROM \n        technicians t\n),\nmeter_readings AS (\n    SELECT \n        r.reading_id,\n        r.meter_id,\n        r.read_at,\n        r.usage_kwh,\n        r.reader_note,\n        r.estimated\n    FROM \n        readings r\n)\nSELECT \n    m.meter_id,\n    w.order_id,\n    t.tech_name\nFROM \n    meters m\nJOIN \n    work_orders w ON m.meter_id = w.meter_id\nLEFT JOIN \n    technicians t ON w.tech_id = t.tech_id\nWHERE \n    m.multiplier > 1",
+   "detail": "expected 24 rows, got 21. missing: (9, NULL, NULL); (24, NULL, NULL); (30, NULL, NULL)"
+  },
+  {
+   "task": "outer-plus-null-test",
+   "outcome": "wrong",
+   "sql": "WITH work_orders AS (\n    SELECT \n        m.meter_id,\n        o.tech_id,\n        o.status,\n        o.opened_at,\n        o.closed_at,\n        o.parts_cost,\n        o.labor_cost,\n        o.summary\n    FROM \n        meters m\n    LEFT JOIN \n        work_orders o ON m.meter_id = o.meter_id\n),\nmeter_readings AS (\n    SELECT \n        mr.reading_id,\n        mr.meter_id,\n        mr.read_at,\n        mr.usage_kwh,\n        mr.reader_note,\n        mr.estimated\n    FROM \n        readings mr\n)\nSELECT \n    mr.meter_id\nFROM \n    meter_readings mr\nLEFT JOIN \n    work_orders wo ON mr.meter_id = wo.meter_id\nWHERE \n    wo.status IS NULL",
+   "detail": "expected 6 rows, got 22. missing: (39). unexpected: (9); (9); (9)"
+  },
+  {
+   "task": "not-in-null",
+   "outcome": "wrong",
+   "sql": "WITH managers AS (\n    SELECT manager_id\n    FROM technicians\n),\nnon_managers AS (\n    SELECT tech_id\n    FROM technicians\n    EXCEPT\n    SELECT manager_id\n    FROM managers\n)\nSELECT tech_id FROM non_managers",
+   "detail": "expected 0 rows, got 7. unexpected: (3); (5); (7)"
+  },
+  {
+   "task": "correlated-max",
+   "outcome": "wrong",
+   "sql": "WITH max_readings AS (\n    SELECT meter_id, MAX(read_at) AS max_read_at\n    FROM readings\n    GROUP BY meter_id\n),\nlatest_readings AS (\n    SELECT r.*\n    FROM readings r\n    JOIN max_readings mr ON r.meter_id = mr.meter_id AND r.read_at = mr.max_read_at\n)\nSELECT latest_readings.*\nFROM latest_readings",
+   "detail": "expected 2 columns, got 6"
+  },
+  {
+   "task": "scalar-subquery",
+   "outcome": "wrong",
+   "sql": "WITH customer_meters AS (\n    SELECT \n        c.customer_id,\n        COUNT(*) AS meters,\n        MAX(multiplier) AS top_multiplier\n    FROM \n        customers c\n    JOIN \n        meters m ON c.customer_id = m.customer_id\n    GROUP BY \n        c.customer_id\n),\ncustomer_readings AS (\n    SELECT \n        c.customer_id,\n        SUM(r.usage_kwh) AS total_usage\n    FROM \n        customers c\n    JOIN \n        readings r ON c.customer_id = r.meter_id\n    GROUP BY \n        c.customer_id\n)\nSELECT \n    cm.customer_id,\n    cm.meters,\n    cm.top_multiplier,\n    cr.total_usage\nFROM \n    customer_meters cm\nLEFT JOIN \n    customer_readings cr ON cm.customer_id = cr.customer_id",
+   "detail": "expected 3 columns, got 4"
+  },
+  {
+   "task": "multi-column-in",
+   "outcome": "right",
+   "sql": "WITH work_orders AS (\n    SELECT \n        o.order_id,\n        m.meter_id,\n        o.opened_at\n    FROM \n        work_orders o\n    JOIN \n        meters m ON o.meter_id = m.meter_id\n    GROUP BY \n        o.order_id, m.meter_id, o.opened_at\n),\nmin_opened_at AS (\n    SELECT \n        meter_id,\n        MIN(opened_at) AS min_opened_at\n    FROM \n        work_orders\n    GROUP BY \n        meter_id\n)\nSELECT \n    wo.order_id\nFROM \n    work_orders wo\nJOIN \n    min_opened_at mo ON wo.meter_id = mo.meter_id AND wo.opened_at = mo.min_opened_at",
+   "detail": ""
+  },
+  {
+   "task": "rownum-top",
+   "outcome": "right",
+   "sql": "WITH ordered_readings AS (\n    SELECT \n        reading_id,\n        usage_kwh,\n        ROW_NUMBER() OVER (ORDER BY usage_kwh DESC, reading_id) AS rn\n    FROM \n        readings\n    WHERE \n        usage_kwh IS NOT NULL\n),\ntop_5_readings AS (\n    SELECT \n        reading_id,\n        usage_kwh\n    FROM \n        ordered_readings\n    WHERE \n        rn <= 5\n)\nSELECT \n    *\nFROM \n    top_5_readings",
+   "detail": ""
+  },
+  {
+   "task": "rownum-top-nulls",
+   "outcome": "wrong",
+   "sql": "WITH ordered_work_orders AS (\n    SELECT \n        order_id,\n        parts_cost,\n        ROW_NUMBER() OVER (ORDER BY parts_cost DESC, order_id) AS rn\n    FROM \n        work_orders\n),\ntop_12_orders AS (\n    SELECT \n        order_id,\n        parts_cost\n    FROM \n        ordered_work_orders\n    WHERE \n        rn <= 12\n)\nSELECT \n    order_id,\n    parts_cost\nFROM \n    top_12_orders",
+   "detail": "expected 12 rows, got 12. missing: (1, NULL); (3, NULL); (8, NULL). unexpected: (5, 125.50); (11, 659.37); (16, 125.50)"
+  },
+  {
+   "task": "rownum-page",
+   "outcome": "wrong",
+   "sql": "WITH RankedCustomers AS (\n    SELECT \n        customer_id,\n        full_name,\n        ROW_NUMBER() OVER (ORDER BY full_name, customer_id) AS rn\n    FROM \n        customers\n),\nFilteredCustomers AS (\n    SELECT \n        customer_id,\n        full_name\n    FROM \n        RankedCustomers\n    WHERE \n        rn > 5\n)\nSELECT \n    customer_id,\n    full_name\nFROM \n    FilteredCustomers",
+   "detail": "expected 5 rows, got 19. unexpected: (1, \"Luis O'Brien\"); (6, \"Rosa O'Brien\"); (7, \"Priya O'Brien\")"
+  },
+  {
+   "task": "fetch-first",
+   "outcome": "right",
+   "sql": "WITH ordered_technicians AS (\n    SELECT tech_id, hourly_rate,\n           ROW_NUMBER() OVER (ORDER BY hourly_rate DESC, tech_id) AS rn\n    FROM technicians\n),\nfiltered_technicians AS (\n    SELECT tech_id, hourly_rate\n    FROM ordered_technicians\n    WHERE rn BETWEEN 3 AND 6\n)\nSELECT tech_id, hourly_rate\nFROM filtered_technicians",
+   "detail": ""
+  },
+  {
+   "task": "fetch-with-ties",
+   "outcome": "right",
+   "sql": "WITH filtered_readings AS (\n    SELECT reading_id, usage_kwh\n    FROM readings\n    WHERE usage_kwh IS NOT NULL\n),\nordered_readings AS (\n    SELECT reading_id, usage_kwh,\n           ROW_NUMBER() OVER (ORDER BY usage_kwh DESC) AS rn\n    FROM filtered_readings\n)\nSELECT reading_id, usage_kwh\nFROM ordered_readings\nWHERE rn <= 6",
+   "detail": ""
+  },
+  {
+   "task": "rownum-dual-rows",
+   "outcome": "right",
+   "sql": "WITH RECURSIVE cte AS (\n    SELECT 1 AS n, DATE '2024-01-01' AS d\n    UNION ALL\n    SELECT n + 1, DATE '2024-01-01' + n\n    FROM cte\n    WHERE n < 10\n)\nSELECT n, d\nFROM cte",
+   "detail": ""
+  },
+  {
+   "task": "calendar-left-join",
+   "outcome": "error",
+   "sql": "WITH months AS (\n    SELECT DATE '2024-01-01' + INTERVAL LEVEL - 1 MONTH AS m\n    FROM dual\n    CONNECT BY LEVEL <= 12\n),\nwork_orders_per_month AS (\n    SELECT \n        TRUNC(opened_at, 'MM') AS month,\n        COUNT(*) AS order_count\n    FROM \n        work_orders\n    WHERE \n        opened_at >= DATE '2024-01-01'\n    GROUP BY \n        TRUNC(opened_at, 'MM')\n)\nSELECT \n    m.m,\n    COALESCE(wpm.order_count, 0) AS n\nFROM \n    months m\nLEFT JOIN \n    work_orders_per_month wpm ON m.m = wpm.month\nORDER BY \n    m.m",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near '1'. SQLSTATE: 42601 (line 2, pos 48)"
+  },
+  {
+   "task": "connect-by-level",
+   "outcome": "right",
+   "sql": "WITH RECURSIVE tech_tree AS (\n    SELECT tech_id, manager_id, 1 AS depth\n    FROM technicians\n    WHERE manager_id IS NULL\n\n    UNION ALL\n\n    SELECT t.tech_id, t.manager_id, tt.depth + 1\n    FROM technicians t\n    JOIN tech_tree tt ON t.manager_id = tt.tech_id\n)\nSELECT tech_id, depth\nFROM tech_tree",
+   "detail": ""
+  },
+  {
+   "task": "connect-by-path",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE tech_path AS (\n    SELECT tech_id, '/' AS path\n    FROM technicians\n    WHERE manager_id IS NULL\n\n    UNION ALL\n\n    SELECT t.tech_id, CONCAT(t.path, '/', t.tech_id) AS path\n    FROM technicians t\n    JOIN tech_path tp ON t.manager_id = tp.tech_id\n)\nSELECT tech_id, path\nFROM tech_path\nORDER BY tech_id DESC",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `t`.`path` cannot be resolved. Did you mean one of the following? [`tp`.`path`, `t`.`region`, `t`.`tech_id`, `t`.`bonus_pct`, `tp`.`tech_id`]. SQLSTATE: 42703; line 8 pos 29;"
+  },
+  {
+   "task": "connect-by-root",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE tech_tree AS (\n    SELECT tech_id, tech_name, manager_id, 1 AS level\n    FROM technicians\n    WHERE manager_id IS NULL\n\n    UNION ALL\n\n    SELECT t.tech_id, t.tech_name, t.manager_id, t.level + 1\n    FROM technicians t\n    JOIN tech_tree tt ON t.manager_id = tt.tech_id\n)\nSELECT tech_name AS head, COUNT(*) AS team\nFROM tech_tree\nGROUP BY tech_name",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `t`.`level` cannot be resolved. Did you mean one of the following? [`tt`.`level`, `t`.`region`, `t`.`tech_id`, `t`.`hired_on`, `tt`.`tech_id`]. SQLSTATE: 42703; line 8 pos 49;"
+  },
+  {
+   "task": "connect-by-up",
+   "outcome": "wrong",
+   "sql": "WITH RECURSIVE tech_tree AS (\n    SELECT tech_id, manager_id, 1 AS steps\n    FROM technicians\n    WHERE tech_id = 14\n\n    UNION ALL\n\n    SELECT t.tech_id, t.manager_id, steps + 1\n    FROM technicians t\n    JOIN tech_tree tt ON t.manager_id = tt.tech_id\n)\nSELECT tech_id, steps\nFROM tech_tree",
+   "detail": "expected 6 rows, got 1. missing: (1, 6); (2, 5); (4, 4)"
+  },
+  {
+   "task": "connect-by-leaf",
+   "outcome": "wrong",
+   "sql": "WITH RECURSIVE tech_tree AS (\n    SELECT tech_id, manager_id\n    FROM technicians\n    WHERE manager_id IS NULL\n\n    UNION ALL\n\n    SELECT t.tech_id, t.manager_id\n    FROM technicians t\n    JOIN tech_tree tt ON t.manager_id = tt.tech_id\n)\nSELECT DISTINCT tech_id\nFROM tech_tree",
+   "detail": "expected 7 rows, got 16. unexpected: (1); (2); (4)"
+  },
+  {
+   "task": "connect-by-filter",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE tech_tree AS (\n    SELECT tech_id, manager_id, region, hired_on, hourly_rate, bonus_pct\n    FROM technicians\n    WHERE region = 'NORTH'\n    UNION ALL\n    SELECT t.tech_id, t.manager_id, t.region, t.hired_on, t.hourly_rate, t.bonus_pct\n    FROM technicians t\n    JOIN tech_tree tt ON t.manager_id = tt.tech_id\n)\nSELECT tech_id, LEVEL AS depth\nFROM tech_tree\nSTART WITH manager_id IS NULL",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near 'WITH'. SQLSTATE: 42601 (line 12, pos 6)"
+  },
+  {
+   "task": "listagg-order",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_status AS (\n    SELECT \n        wo.meter_id,\n        wo.status,\n        ROW_NUMBER() OVER (PARTITION BY wo.meter_id ORDER BY wo.opened_at, wo.order_id) AS rn\n    FROM \n        work_orders wo\n),\nstatus_history AS (\n    SELECT \n        wo.meter_id,\n        wo.status,\n        wo.rn,\n        CASE \n            WHEN rn = 1 THEN 'START'\n            ELSE 'END'\n        END AS status_change\n    FROM \n        work_orders_with_status wo\n)\nSELECT \n    mh.meter_id,\n    COALESCE(\n        STRING_AGG(CASE WHEN sh.status_change = 'START' THEN sh.status ELSE '' END, ','),\n        ''\n    ) AS history\nFROM \n    meters mh\nLEFT JOIN \n    status_history sh ON mh.meter_id = sh.meter_id AND sh.rn = 1\nGROUP BY \n    mh.meter_id",
+   "detail": "expected 34 rows, got 40. missing: (1, 'DONE,HOLD,DONE'); (4, 'DONE,DONE'); (5, 'OPEN,CANCELLED'). unexpected: (1, 'DONE'); (4, 'DONE'); (5, 'OPEN')"
+  },
+  {
+   "task": "listagg-nulls",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE work_order_tree AS (\n    SELECT \n        order_id,\n        tech_id,\n        summary,\n        ROW_NUMBER() OVER (PARTITION BY tech_id ORDER BY order_id) AS rn\n    FROM \n        work_orders\n),\nnotes_hierarchy AS (\n    SELECT \n        tech_id,\n        rn,\n        summary,\n        COALESCE(TO_CHAR(CASE WHEN rn = 1 THEN order_id ELSE NULL END, 'YYYY-MM-DD HH24:MI:SS'), '') AS start_time,\n        COALESCE(TO_CHAR(CASE WHEN rn = rn THEN order_id ELSE NULL END, 'YYYY-MM-DD HH24:MI:SS'), '') AS end_time\n    FROM \n        work_order_tree\n)\nSELECT \n    tech_id,\n    LISTAGG(start_time || ' | ' || summary || ' | ' || end_time, ' | ') WITHIN GROUP (ORDER BY start_time) AS notes\nFROM \n    notes_hierarchy\nGROUP BY \n    tech_id",
+   "detail": "[INVALID_FORMAT.WRONG_NUM_DIGIT] The format is invalid: 'YYYY-MM-DD HH24:MI:SS'. The format string requires at least one number digit. SQLSTATE: 42601; line 15 pos 17;"
+  },
+  {
+   "task": "listagg-distinct",
+   "outcome": "error",
+   "sql": "WITH RECURSIVE work_order_tree AS (\n    SELECT order_id, tech_id, status, opened_at, closed_at, parts_cost, labor_cost, summary,\n           ROW_NUMBER() OVER (PARTITION BY tech_id ORDER BY opened_at DESC) AS rn\n    FROM work_orders\n    UNION ALL\n    SELECT wo.order_id, wo.tech_id, wo.status, wo.opened_at, wo.closed_at, wo.parts_cost, wo.labor_cost, wo.summary,\n           wo.rn + 1\n    FROM work_orders wo\n    JOIN work_order_tree wot ON wo.meter_id = wot.meter_id AND wo.tech_id = wot.tech_id AND wo.rn < wot.rn\n),\nseen_status AS (\n    SELECT tech_id, status\n    FROM work_order_tree\n    WHERE rn = 1\n)\nSELECT DISTINCT tech_id, LISTAGG(DISTINCT status, ',') WITHIN GROUP (ORDER BY status) AS seen\nFROM seen_status",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `wot`.`meter_id` cannot be resolved. Did you mean one of the following? [`wo`.`meter_id`, `wo`.`order_id`, `wot`.`order_id`, `wo`.`tech_id`, `wot`.`tech_id`]. SQLSTATE: 42703; line 9 pos 46;"
+  },
+  {
+   "task": "keep-first",
+   "outcome": "wrong",
+   "sql": "WITH max_min_readings AS (\n    SELECT \n        r.meter_id,\n        MAX(r.usage_kwh) OVER (PARTITION BY r.meter_id ORDER BY r.read_at) AS first_kwh,\n        MIN(r.usage_kwh) OVER (PARTITION BY r.meter_id ORDER BY r.read_at DESC) AS last_kwh\n    FROM \n        readings r\n),\nfiltered_readings AS (\n    SELECT \n        mr.meter_id,\n        mr.first_kwh,\n        mr.last_kwh\n    FROM \n        max_min_readings mr\n    WHERE \n        mr.first_kwh IS NOT NULL AND mr.last_kwh IS NOT NULL\n)\nSELECT \n    fr.meter_id,\n    fr.first_kwh,\n    fr.last_kwh\nFROM \n    filtered_readings fr",
+   "detail": "expected 38 rows, got 148. missing: (1, 1, 12.5); (2, 125.5, NULL); (3, 84.64, 482.53). unexpected: (1, 1.00, -15.50); (1, 1.00, -15.50); (1, 423.72, -15.50)"
+  },
+  {
+   "task": "median-group",
+   "outcome": "error",
+   "sql": "WITH meter_multipliers AS (\n    SELECT \n        meter_type,\n        multiplier,\n        ROW_NUMBER() OVER (PARTITION BY meter_type ORDER BY multiplier DESC) AS rn\n    FROM \n        meters\n),\nmedian_multipliers AS (\n    SELECT \n        meter_type,\n        multiplier\n    FROM \n        meter_multipliers\n    WHERE \n        rn = 3\n)\nSELECT \n    meter_type,\n    COALESCE(MIN(multiplier), MAX(multiplier)) AS mid\nFROM \n    median_multipliers",
+   "detail": "[MISSING_GROUP_BY] The query does not include a GROUP BY clause. Add GROUP BY or turn it into the window functions using OVER clauses. SQLSTATE: 42803; line 18 pos 0;"
+  },
+  {
+   "task": "rollup-grouping",
+   "outcome": "right",
+   "sql": "WITH MeterTypes AS (\n    SELECT \n        CASE WHEN GROUPING(meter_type) = 1 THEN 'ALL' ELSE meter_type END AS t,\n        COUNT(*) AS n\n    FROM \n        meters\n    GROUP BY \n        ROLLUP(meter_type)\n),\nMeterTypeCounts AS (\n    SELECT \n        t,\n        SUM(n) AS total_count\n    FROM \n        MeterTypes\n    GROUP BY \n        t\n)\nSELECT \n    t,\n    total_count\nFROM \n    MeterTypeCounts",
+   "detail": ""
+  },
+  {
+   "task": "grouping-sets",
+   "outcome": "error",
+   "sql": "WITH work_order_years AS (\n    SELECT \n        status,\n        EXTRACT(YEAR FROM opened_at) AS year,\n        COUNT(*) AS n\n    FROM \n        work_orders\n    GROUP BY \n        GROUPING SETS ((status, EXTRACT(YEAR FROM opened_at)), (status), ())\n),\nyear_counts AS (\n    SELECT \n        year,\n        SUM(n) AS total_n\n    FROM \n        work_order_years\n    GROUP BY \n        year\n)\nSELECT \n    status,\n    year,\n    total_n\nFROM \n    year_counts",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `status` cannot be resolved. Did you mean one of the following? [`year`, `total_n`]. SQLSTATE: 42703; line 21 pos 4;"
+  },
+  {
+   "task": "pivot-status",
+   "outcome": "wrong",
+   "sql": "WITH work_order_status_counts AS (\n    SELECT \n        tech_id,\n        COUNT(*) AS status_count,\n        CASE WHEN status = 'OPEN' THEN 'open_cnt'\n             WHEN status = 'DONE' THEN 'done_cnt'\n             WHEN status = 'HOLD' THEN 'hold_cnt'\n             ELSE NULL\n         END AS status_label\n    FROM \n        work_orders\n    WHERE \n        tech_id IS NOT NULL\n    GROUP BY \n        tech_id, status\n),\npivot_table AS (\n    SELECT \n        tech_id,\n        status_label,\n        SUM(CASE WHEN status_label = 'open_cnt' THEN status_count ELSE 0 END) AS open_cnt,\n        SUM(CASE WHEN status_label = 'done_cnt' THEN status_count ELSE 0 END) AS done_cnt,\n        SUM(CASE WHEN status_label = 'hold_cnt' THEN status_count ELSE 0 END) AS hold_cnt\n    FROM \n        work_order_status_counts\n    GROUP BY \n        tech_id, status_label\n)\nSELECT \n    tech_id,\n    open_cnt,\n    done_cnt,\n    hold_cnt\nFROM \n    pivot_table",
+   "detail": "expected 16 rows, got 42. missing: (1, 0, 1, 1); (4, 2, 0, 2); (5, 1, 2, 1). unexpected: (1, 0, 0, 0); (1, 0, 0, 1); (1, 0, 1, 0)"
+  },
+  {
+   "task": "sum-empty",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT \n        tech_id,\n        SUM(labor_cost) AS labor_cost,\n        COUNT(*) AS count,\n        MAX(labor_cost) OVER () AS max_labor_cost\n    FROM \n        work_orders\n    WHERE \n        status = 'NONE'\n),\nfiltered_work_orders AS (\n    SELECT \n        tech_id,\n        labor_cost,\n        count,\n        max_labor_cost\n    FROM \n        work_orders\n    WHERE \n        labor_cost = max_labor_cost\n)\nSELECT \n    labor_cost,\n    count,\n    COALESCE(max_labor_cost, -1) AS max_labor_cost\nFROM \n    filtered_work_orders",
+   "detail": "[MISSING_GROUP_BY] The query does not include a GROUP BY clause. Add GROUP BY or turn it into the window functions using OVER clauses. SQLSTATE: 42803;"
+  },
+  {
+   "task": "having-ratio",
+   "outcome": "right",
+   "sql": "WITH meter_readings AS (\n    SELECT \n        r.meter_id,\n        SUM(CASE r.estimated WHEN 'Y' THEN 1 ELSE 0 END) AS num_estimated,\n        COUNT(*) AS total_readings\n    FROM \n        readings r\n    GROUP BY \n        r.meter_id\n),\nfiltered_meter_readings AS (\n    SELECT \n        mr.meter_id,\n        mr.num_estimated,\n        mr.total_readings\n    FROM \n        meter_readings mr\n    WHERE \n        mr.num_estimated / mr.total_readings > 0.5\n)\nSELECT \n    mr.meter_id,\n    ROUND(100 * mr.num_estimated / mr.total_readings, 1) AS pct\nFROM \n    filtered_meter_readings mr",
+   "detail": ""
+  },
+  {
+   "task": "row-number-nulls",
+   "outcome": "wrong",
+   "sql": "WITH work_orders_with_rn AS (\n    SELECT \n        order_id,\n        ROW_NUMBER() OVER (PARTITION BY meter_id ORDER BY closed_at DESC, order_id ASC) AS rn\n    FROM \n        work_orders\n),\nfirst_order_per_meter AS (\n    SELECT \n        order_id\n    FROM \n        work_orders_with_rn\n    WHERE \n        rn = 1\n)\nSELECT \n    order_id\nFROM \n    first_order_per_meter",
+   "detail": "expected 34 rows, got 34. missing: (1); (19); (20). unexpected: (4); (5); (12)"
+  },
+  {
+   "task": "rank-desc-nulls",
+   "outcome": "wrong",
+   "sql": "WITH RankedCustomers AS (\n    SELECT \n        customer_id,\n        RANK() OVER (ORDER BY credit_limit DESC) AS r,\n        DENSE_RANK() OVER (ORDER BY credit_limit DESC) AS dr\n    FROM \n        customers\n),\nRankedMeters AS (\n    SELECT \n        m.customer_id,\n        m.serial_no,\n        m.meter_type,\n        m.installed_on,\n        m.removed_on,\n        m.multiplier,\n        r.r AS r_customer,\n        r.dr AS dr_customer\n    FROM \n        meters m\n    JOIN \n        RankedCustomers r ON m.customer_id = r.customer_id\n)\nSELECT \n    cm.customer_id,\n    cm.serial_no,\n    cm.meter_type,\n    cm.installed_on,\n    cm.removed_on,\n    cm.multiplier,\n    cm.r_customer,\n    cm.dr_customer\nFROM \n    RankedMeters cm",
+   "detail": "expected 3 columns, got 8"
+  },
+  {
+   "task": "running-total",
+   "outcome": "error",
+   "sql": "```sql\nWITH daily_readings AS (\n    SELECT \n        r.reading_id,\n        r.usage_kwh,\n        r.read_at,\n        r.meter_id,\n        COALESCE(r.reader_note, '') AS reader_note,\n        COALESCE(r.estimated, '') AS estimated,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS'), '') AS read_at_str,\n        COALESCE(TO_CHAR(r.read_at, 'DY MON YYYY HH24:MI:SS'), '') AS read_at_str_full,\n        COALESCE(TO_CHAR(r.read_at, 'DD-MON-YYYY HH24:MI:SS'), '') AS read_at_str_short,\n        COALESCE(TO_CHAR(r.read_at, 'HH24:MI:SS'), '') AS read_at_str_time_only,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD'), '') AS read_at_str_date_only,\n        COALESCE(TO_CHAR(r.read_at, 'MM/DD/YYYY'), '') AS read_at_str_month_day_only,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY/MM/DD'), '') AS read_at_str_year_month_day_only,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM'), '') AS read_at_str_year_month_only,\n        COALESCE(TO_CHAR(r.read_at, 'MM'), '') AS read_at_str_month_only,\n        COALESCE(TO_CHAR(r.read_at, 'DD'), '') AS read_at_str_day_only,\n        COALESCE(TO_CHAR(r.read_at, 'HH24'), '') AS read_at_str_hour_only,\n        COALESCE(TO_CHAR(r.read_at, 'MI'), '') AS read_at_str_minute_only,\n        COALESCE(TO_CHAR(r.read_at, 'SS'), '') AS read_at_str_second_only,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FF'), '') AS read_at_str_with_fraction,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFF'), '') AS read_at_str_with_three_fractions,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFFF'), '') AS read_at_str_with_four_fractions,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFFFFF'), '') AS read_at_str_with_five_fractions,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFFFFFFF'), '') AS read_at_str_with_six_fractions,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFFFFFFF'), '') AS read_at_str_with_seven_fractions,\n        COALESCE(TO_CHAR(r.read_at, 'YYYY-MM-DD HH24:MI:SS.FFFFFFFF'), '') AS read_at_str_with",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near '``'. SQLSTATE: 42601 (line 1, pos 0)"
+  },
+  {
+   "task": "lag-gap",
+   "outcome": "error",
+   "sql": "WITH ordered_readings AS (\n    SELECT \n        reading_id,\n        read_at,\n        LAG(read_at) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id) AS prev_read_at,\n        LAG(usage_kwh) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id) AS prev_usage_kwh\n    FROM \n        readings\n),\ngaps AS (\n    SELECT \n        reading_id,\n        read_at,\n        prev_read_at,\n        prev_usage_kwh,\n        read_at - prev_read_at AS gap,\n        usage_kwh - prev_usage_kwh AS usage_gap\n    FROM \n        ordered_readings\n    WHERE \n        prev_read_at IS NOT NULL AND prev_usage_kwh IS NOT NULL\n)\nSELECT \n    reading_id,\n    gap,\n    usage_gap\nFROM \n    gaps",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `usage_kwh` cannot be resolved. Did you mean one of the following? [`prev_usage_kwh`, `read_at`, `reading_id`, `prev_read_at`]. SQLSTATE: 42703; line 17 pos 8;"
+  },
+  {
+   "task": "last-value-ignore",
+   "outcome": "error",
+   "sql": "WITH readings_with_nulls AS (\n    SELECT reading_id, usage_kwh,\n           COALESCE(read_at, '') AS read_at,\n           COALESCE(reading_id, '') AS reading_id\n    FROM readings\n),\nknown_readings AS (\n    SELECT r.reading_id,\n           r.usage_kwh,\n           r.read_at,\n           r.reading_id,\n           MAX(r.usage_kwh) OVER (PARTITION BY r.meter_id ORDER BY r.read_at, r.reading_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS known_usage_kwh\n    FROM readings_with_nulls r\n)\nSELECT reading_id, known_usage_kwh\nFROM known_readings",
+   "detail": "[AMBIGUOUS_REFERENCE] Reference `r`.`reading_id` is ambiguous, could be: [`r`.`reading_id`, `r`.`reading_id`]. SQLSTATE: 42704; line 8 pos 11"
+  },
+  {
+   "task": "ratio-to-report",
+   "outcome": "error",
+   "sql": "WITH tech_salaries AS (\n    SELECT \n        tech_id,\n        ROUND(RATIO_TO_REPORT(hourly_rate) OVER (PARTITION BY region), 4) AS share_\n    FROM \n        technicians\n    WHERE \n        hourly_rate > 0\n),\nregion_totals AS (\n    SELECT \n        region,\n        SUM(share_) AS total_share\n    FROM \n        tech_salaries\n    GROUP BY \n        region\n)\nSELECT \n    t.tech_id,\n    t.share_\nFROM \n    technicians t\nJOIN \n    region_totals rt ON t.region = rt.region\nWHERE \n    t.share_ / rt.total_share > 0.5",
+   "detail": "[UNRESOLVED_ROUTINE] Cannot resolve routine `RATIO_TO_REPORT` on search path [`system`.`builtin`, `system`.`session`, `spark_catalog`.`default`]. SQLSTATE: 42883; line 4 pos 14"
+  },
+  {
+   "task": "range-interval",
+   "outcome": "wrong",
+   "sql": "WITH readings_with_monthly_usage AS (\n    SELECT \n        r.reading_id,\n        r.usage_kwh,\n        r.read_at,\n        LAG(r.usage_kwh, 30) OVER (PARTITION BY r.meter_id ORDER BY r.read_at) AS prev_30_days_usage,\n        LEAD(r.usage_kwh, 30) OVER (PARTITION BY r.meter_id ORDER BY r.read_at) AS next_30_days_usage\n    FROM \n        readings r\n),\nmonthly_usage AS (\n    SELECT \n        r.reading_id,\n        r.usage_kwh,\n        r.read_at,\n        CASE \n            WHEN prev_30_days_usage IS NOT NULL THEN prev_30_days_usage + r.usage_kwh\n            ELSE r.usage_kwh\n        END AS monthly_usage\n    FROM \n        readings_with_monthly_usage r\n)\nSELECT \n    reading_id,\n    monthly_usage\nFROM \n    monthly_usage",
+   "detail": "expected 160 rows, got 160. missing: (1, 25); (4, 16); (6, 620.53). unexpected: (1, 12.50); (4, 3.50); (6, 482.53)"
+  },
+  {
+   "task": "ntile-percent",
+   "outcome": "error",
+   "sql": "WITH RankedCustomers AS (\n    SELECT \n        customer_id,\n        NTILE(4) OVER (ORDER BY credit_limit, customer_id) AS q,\n        ROUND(PERCENT_RANK() OVER (ORDER BY credit_limit), 4) AS p\n    FROM \n        customers\n),\nRankedReadings AS (\n    SELECT \n        r.customer_id,\n        r.read_at,\n        r.usage_kwh,\n        r.reader_note,\n        r.estimated,\n        r.meter_id,\n        m.serial_no,\n        m.meter_type,\n        m.installed_on,\n        m.removed_on,\n        m.multiplier\n    FROM \n        readings r\n    JOIN \n        meters m ON r.meter_id = m.meter_id\n)\nSELECT \n    rc.customer_id,\n    rc.q,\n    rc.p,\n    rr.read_at,\n    rr.usage_kwh,\n    rr.reader_note,\n    rr.estimated,\n    rr.meter_id,\n    rr.serial_no,\n    rr.meter_type,\n    rr.installed_on,\n    rr.removed_on,\n    rr.multiplier\nFROM \n    RankedCustomers rc\nLEFT JOIN \n    RankedReadings rr ON rc.customer_id = rr.customer_id",
+   "detail": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `r`.`customer_id` cannot be resolved. Did you mean one of the following? [`m`.`customer_id`, `r`.`meter_id`, `m`.`meter_id`, `r`.`estimated`, `r`.`reading_id`]. SQLSTATE: 42703; line 11 pos 8;"
+  },
+  {
+   "task": "max-minus-row",
+   "outcome": "right",
+   "sql": "WITH work_order_diff AS (\n    SELECT \n        order_id,\n        labor_cost - AVG(labor_cost) OVER (PARTITION BY status) AS diff\n    FROM \n        work_orders\n),\nfiltered_work_orders AS (\n    SELECT \n        *\n    FROM \n        work_order_diff\n    WHERE \n        diff > 0\n)\nSELECT \n    *\nFROM \n    filtered_work_orders",
+   "detail": ""
+  },
+  {
+   "task": "minus-nulls",
+   "outcome": "right",
+   "sql": "SELECT segment, city \nFROM customers \nEXCEPT \nSELECT segment, city \nFROM customers \nWHERE credit_limit > 100",
+   "detail": ""
+  },
+  {
+   "task": "union-null-type",
+   "outcome": "wrong",
+   "sql": "WITH techs AS (\n    SELECT tech_id, hourly_rate\n    FROM technicians\n),\ncustomers_with_null_credit AS (\n    SELECT customer_id, NULL AS hourly_rate\n    FROM customers\n    WHERE credit_limit IS NULL\n)\nSELECT COALESCE(t.tech_id, c.customer_id) AS id,\n       COALESCE(t.hourly_rate, c.hourly_rate) AS v\nFROM techs t\nLEFT JOIN customers_with_null_credit c ON t.tech_id = c.customer_id",
+   "detail": "expected 23 rows, got 16. missing: (6, NULL); (8, NULL); (11, NULL)"
+  },
+  {
+   "task": "dual-literal",
+   "outcome": "error",
+   "sql": "SELECT 'total' AS k, count(*) AS n FROM meters UNION ALL SELECT 'limit', 100 FROM dual",
+   "detail": "[TABLE_OR_VIEW_NOT_FOUND] The table or view `dual` cannot be found. Verify the spelling and correctness of the schema and catalog."
+  },
+  {
+   "task": "unpivot-costs",
+   "outcome": "error",
+   "sql": "WITH work_orders AS (\n    SELECT \n        order_id,\n        kind,\n        amount\n    FROM \n        work_orders\n    UNPIVOT (\n        amount FOR kind IN (parts_cost AS 'PARTS', labor_cost AS 'LABOR')\n    )\n)\nSELECT \n    order_id,\n    kind,\n    amount\nFROM \n    work_orders",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near ''PARTS''. SQLSTATE: 42601 (line 9, pos 42)"
+  },
+  {
+   "task": "with-chain",
+   "outcome": "error",
+   "sql": "WITH last_order AS (\n    SELECT meter_id, MAX(opened_at) AS at \n    FROM work_orders \n    GROUP BY meter_id\n),\nstale AS (\n    SELECT m.meter_id, m.serial_no, COALESCE(l.at, m.installed_on) AS at \n    FROM meters m\n    LEFT JOIN last_order l ON m.meter_id = l.meter_id\n)\nSELECT serial_no, DATE_TRUNC('day', DATE '2025-03-01' - at) AS days \nFROM stale \nWHERE at < DATE '2025-03-01' - 90",
+   "detail": "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve \"date_trunc(day, (DATE '2025-03-01' - at))\" due to data type mismatch: The second parameter requires the (\"TIMESTAMP\" or \"(TIMESTAMP_LTZ(P) OR TIMESTAMP_NTZ(P) WITH P IN [7, 9])\") type, however \"(DATE '2025-03-01' - at)\" has the type \"INTERVAL"
+  },
+  {
+   "task": "report-mix",
+   "outcome": "error",
+   "sql": "WITH work_orders_with_region AS (\n    SELECT \n        o.order_id,\n        o.meter_id,\n        o.tech_id,\n        o.status,\n        o.opened_at,\n        o.closed_at,\n        o.parts_cost,\n        o.labor_cost,\n        t.region,\n        ROW_NUMBER() OVER (PARTITION BY TO_CHAR(TRUNC(o.opened_at, 'MM'), 'MON YYYY'), NVL(t.region, 'none') ORDER BY o.opened_at DESC) AS rn\n    FROM \n        work_orders o\n    JOIN \n        technicians t ON o.tech_id = t.tech_id(+)\n    WHERE \n        o.status <> 'CANCELLED'\n),\nwork_orders_with_region_ordered AS (\n    SELECT \n        order_id,\n        meter_id,\n        tech_id,\n        status,\n        opened_at,\n        closed_at,\n        parts_cost,\n        labor_cost,\n        region,\n        rn\n    FROM \n        work_orders_with_region\n    WHERE \n        rn <= 1\n)\nSELECT \n    TO_CHAR(TRUNC(wo.opened_at, 'MM'), 'MON YYYY') AS month,\n    NVL(wo.region, 'none') AS region,\n    COUNT(*) AS n,\n    ROUND(AVG(wo.closed_at - wo.opened_at), 1) AS avg_days,\n    SUM(NVL(wo.parts_cost, 0) + NVL(wo.labor_cost, 0)) AS cost\nFROM \n    work_orders_with_region_ordered wo\nGROUP BY \n    TO_CHAR(TRUNC(wo.opened_at, 'MM'), 'MON YYYY'), NVL(wo.region, 'none')\nORDER BY \n    TO_CHAR(TRUNC(wo.opened_at, 'MM'), 'MON YYYY') DESC, NVL(wo.region, 'none')",
+   "detail": "[PARSE_SYNTAX_ERROR] Syntax error at or near ')'. SQLSTATE: 42601 (line 16, pos 48)"
+  }
+ ]
+}
