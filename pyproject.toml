@@ -1,0 +1,41 @@
+[project]
+name = "oracle2spark"
+version = "0.1.0"
+description = "A benchmark for translating Oracle SQL to Spark SQL, graded by running both queries, and a small model fine-tuned on it"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.14"
+dependencies = ["pyspark==4.3.0", "pyyaml>=6", "sqlglot>=30", "pandas>=2.2,<3", "pyarrow>=17"]
+
+[project.optional-dependencies]
+oracle = ["oracledb>=3"]
+gpu = ["torch>=2.16", "transformers>=5.27", "peft>=0.22", "trl>=1.20", "datasets>=4", "accelerate>=1.10", "bitsandbytes>=0.48"]
+report = ["matplotlib>=3.10"]
+
+[project.scripts]
+o2s = "oracle2spark.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.14"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oracle2spark"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/oracle2spark/pairs.py" = ["E501"] # templates read best with a whole query on one line
+"src/oracle2spark/translate.py" = ["E501"] # prompts
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
