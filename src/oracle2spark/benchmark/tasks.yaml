@@ -1,0 +1,841 @@
+# Hand-written tasks. `oracle` is what a translator gets; `spark` is one correct answer, checked against Oracle on both seeds.
+
+- id: concat-null
+  topic: nulls
+  trap: '|| skips nulls in Oracle and returns null in Spark'
+  oracle: >-
+    SELECT customer_id, full_name || ' (' || nickname || ')' AS label FROM customers
+  spark: >-
+    SELECT customer_id, concat(coalesce(full_name, ''), ' (', coalesce(nickname, ''), ')') AS label FROM customers
+
+- id: concat-all-null
+  topic: nulls
+  trap: joining nothing but nulls gives null, not ''
+  oracle: >-
+    SELECT order_id, SUBSTR(status, 1, 0) || summary AS s FROM work_orders
+  spark: >-
+    SELECT order_id, summary AS s FROM work_orders
+
+- id: greatest-null
+  topic: nulls
+  trap: GREATEST is null if any argument is null; Spark ignores nulls
+  oracle: >-
+    SELECT order_id, GREATEST(parts_cost, labor_cost) AS top_cost, LEAST(parts_cost, labor_cost) AS low_cost FROM work_orders
+  spark: >-
+    SELECT order_id, CASE WHEN parts_cost IS NOT NULL AND labor_cost IS NOT NULL THEN greatest(parts_cost, labor_cost) END AS top_cost, CASE WHEN parts_cost IS NOT NULL AND labor_cost IS NOT NULL THEN least(parts_cost, labor_cost) END AS low_cost FROM work_orders
+
+- id: order-asc-nulls
+  topic: nulls
+  trap: nulls sort last ascending in Oracle, first in Spark
+  oracle: >-
+    SELECT customer_id, credit_limit FROM customers ORDER BY credit_limit, customer_id
+  spark: >-
+    SELECT customer_id, credit_limit FROM customers ORDER BY credit_limit NULLS LAST, customer_id
+
+- id: order-desc-nulls
+  topic: nulls
+  trap: nulls sort first descending in Oracle, last in Spark
+  oracle: >-
+    SELECT order_id, closed_at FROM work_orders ORDER BY closed_at DESC, order_id
+  spark: >-
+    SELECT order_id, closed_at FROM work_orders ORDER BY closed_at DESC NULLS FIRST, order_id
+
+- id: trim-to-null
+  topic: nulls
+  trap: trimming to nothing gives null
+  oracle: >-
+    SELECT COUNT(*) AS n FROM readings WHERE REPLACE(estimated, 'Y') IS NULL
+  spark: >-
+    SELECT COUNT(*) AS n FROM readings WHERE nullif(replace(estimated, 'Y', ''), '') IS NULL
+
+- id: empty-literal
+  topic: nulls
+  trap: ''''' is null in Oracle, so comparing with it matches nothing'
+  oracle: >-
+    SELECT customer_id, NVL(nickname, '') AS nick FROM customers WHERE NVL(nickname, '') IS NULL OR nickname <> ''
+  spark: >-
+    SELECT customer_id, nickname AS nick FROM customers WHERE nickname IS NULL
+
+- id: length-empty
+  topic: nulls
+  trap: the length of an empty string is null
+  oracle: >-
+    SELECT tech_id, LENGTH(REPLACE(region, 'NORTH', '')) AS len FROM technicians
+  spark: >-
+    SELECT tech_id, length(nullif(replace(region, 'NORTH', ''), '')) AS len FROM technicians
+
+- id: decode-null
+  topic: nulls
+  trap: DECODE treats two nulls as equal
+  oracle: >-
+    SELECT DECODE(segment, NULL, 'none', 'RES', 'home', 'business') AS kind, COUNT(*) AS n FROM customers GROUP BY DECODE(segment, NULL, 'none', 'RES', 'home', 'business')
+  spark: >-
+    SELECT decode(segment, NULL, 'none', 'RES', 'home', 'business') AS kind, COUNT(*) AS n FROM customers GROUP BY 1
+
+- id: nvl2-sum
+  topic: nulls
+  trap: NVL2 inside an aggregate
+  oracle: >-
+    SELECT status, SUM(NVL2(closed_at, 1, 0)) AS closed, SUM(NVL2(tech_id, 0, 1)) AS unassigned FROM work_orders GROUP BY status
+  spark: >-
+    SELECT status, SUM(nvl2(closed_at, 1, 0)) AS closed, SUM(nvl2(tech_id, 0, 1)) AS unassigned FROM work_orders GROUP BY status
+
+- id: lnnvl
+  topic: nulls
+  trap: LNNVL is true when the condition is false or unknown
+  oracle: >-
+    SELECT order_id FROM work_orders WHERE LNNVL(parts_cost > 100)
+  spark: >-
+    SELECT order_id FROM work_orders WHERE NOT coalesce(parts_cost > 100, false)
+
+- id: instr-nth
+  topic: strings
+  trap: INSTR with a start and an occurrence
+  oracle: >-
+    SELECT meter_id, SUBSTR(serial_no, INSTR(serial_no, '-', 1, 1) + 1) AS suffix, INSTR(serial_no, '0', 1, 2) AS second_zero FROM meters
+  spark: >-
+    SELECT meter_id, substr(serial_no, instr(serial_no, '-') + 1) AS suffix, instr(serial_no, '0', 1, 2) AS second_zero FROM meters
+
+- id: initcap-punctuation
+  topic: strings
+  trap: INITCAP also restarts after punctuation
+  oracle: >-
+    SELECT customer_id, INITCAP(LOWER(full_name)) AS nice FROM customers
+  spark: >-
+    SELECT customer_id, array_join(transform(regexp_extract_all(lower(full_name), '([a-z0-9]+|[^a-z0-9]+)', 1), w -> concat(upper(substr(w, 1, 1)), substr(w, 2))), '') AS nice FROM customers
+
+- id: substr-negative
+  topic: strings
+  trap: SUBSTR counting from the end, and starting at zero
+  oracle: >-
+    SELECT customer_id, SUBSTR(full_name, -4, 3) AS tail, SUBSTR(full_name, 0, 3) AS head FROM customers
+  spark: >-
+    SELECT customer_id, substr(full_name, -4, 3) AS tail, substr(full_name, 0, 3) AS head FROM customers
+
+- id: substr-past-start
+  topic: strings
+  trap: counting back past the start gives null in Oracle
+  oracle: >-
+    SELECT customer_id, SUBSTR(nickname, -3) AS tail FROM customers WHERE nickname IS NOT NULL
+  spark: >-
+    SELECT customer_id, CASE WHEN length(nickname) >= 3 THEN substr(nickname, -3) END AS tail FROM customers WHERE nickname IS NOT NULL
+
+- id: regexp-substr-nth
+  topic: strings
+  trap: REGEXP_SUBSTR with an occurrence
+  oracle: >-
+    SELECT reading_id, REGEXP_SUBSTR(reader_note, '[^,]+', 1, 2) AS part2 FROM readings WHERE reader_note IS NOT NULL
+  spark: >-
+    SELECT reading_id, get(regexp_extract_all(reader_note, '([^,]+)', 1), 1) AS part2 FROM readings WHERE reader_note IS NOT NULL
+
+- id: regexp-posix
+  topic: strings
+  trap: POSIX classes in a regular expression
+  oracle: >-
+    SELECT reading_id, REGEXP_REPLACE(reader_note, '[[:digit:]]+', '#') AS masked FROM readings WHERE REGEXP_LIKE(reader_note, '[[:digit:]]')
+  spark: >-
+    SELECT reading_id, regexp_replace(reader_note, '[0-9]+', '#') AS masked FROM readings WHERE reader_note RLIKE '[0-9]'
+
+- id: regexp-ignore-case
+  topic: strings
+  trap: the match parameter 'i'
+  oracle: >-
+    SELECT order_id FROM work_orders WHERE REGEXP_LIKE(summary, '^(dog|GATE)', 'i')
+  spark: >-
+    SELECT order_id FROM work_orders WHERE summary RLIKE '(?i)^(dog|GATE)'
+
+- id: regexp-count
+  topic: strings
+  trap: counting matches, null in, null out
+  oracle: >-
+    SELECT order_id, REGEXP_COUNT(summary, '[aeiou]') AS vowels FROM work_orders
+  spark: >-
+    SELECT order_id, regexp_count(summary, '[aeiou]') AS vowels FROM work_orders
+
+- id: translate-delete
+  topic: strings
+  trap: TRANSLATE used to delete characters
+  oracle: >-
+    SELECT meter_id, TRANSLATE(serial_no, 'A0-', 'X') AS t FROM meters
+  spark: >-
+    SELECT meter_id, translate(serial_no, 'A0-', 'X') AS t FROM meters
+
+- id: like-escape
+  topic: strings
+  trap: escaping a wildcard in LIKE
+  oracle: >-
+    SELECT reading_id FROM readings WHERE reader_note LIKE '%\_%' ESCAPE '\' OR reader_note LIKE '100!%%' ESCAPE '!'
+  spark: >-
+    SELECT reading_id FROM readings WHERE contains(reader_note, '_') OR startswith(reader_note, '100%')
+
+- id: trim-both
+  topic: strings
+  trap: TRIM of a given character from one side
+  oracle: >-
+    SELECT meter_id, TRIM(LEADING 'A' FROM serial_no) AS a, RTRIM(serial_no, '0123456789') AS b, LTRIM(serial_no, 'ABC0') AS c FROM meters
+  spark: >-
+    SELECT meter_id, trim(LEADING 'A' FROM serial_no) AS a, rtrim('0123456789', serial_no) AS b, ltrim('ABC0', serial_no) AS c FROM meters
+
+- id: lpad-number
+  topic: strings
+  trap: padding a number, with an implicit conversion
+  oracle: >-
+    SELECT LPAD(meter_id, 6, '0') || '/' || customer_id AS code FROM meters
+  spark: >-
+    SELECT concat(lpad(cast(meter_id AS STRING), 6, '0'), '/', cast(customer_id AS STRING)) AS code FROM meters
+
+- id: split-last-name
+  topic: strings
+  trap: everything after the first blank
+  oracle: >-
+    SELECT UPPER(SUBSTR(tech_name, INSTR(tech_name, ' ') + 1)) || ', ' || SUBSTR(tech_name, 1, INSTR(tech_name, ' ') - 1) AS name FROM technicians ORDER BY tech_id
+  spark: >-
+    SELECT concat(upper(substr(tech_name, instr(tech_name, ' ') + 1)), ', ', substr(tech_name, 1, instr(tech_name, ' ') - 1)) AS name FROM technicians ORDER BY tech_id
+
+- id: date-minus-date
+  topic: dates
+  trap: subtracting dates gives days with a fraction
+  oracle: >-
+    SELECT order_id, closed_at - opened_at AS days_open FROM work_orders WHERE closed_at IS NOT NULL
+  spark: >-
+    SELECT order_id, timestampdiff(SECOND, opened_at, closed_at) / 86400 AS days_open FROM work_orders WHERE closed_at IS NOT NULL
+
+- id: date-hours
+  topic: dates
+  trap: the usual times 24 for hours
+  oracle: >-
+    SELECT status, ROUND(AVG((closed_at - opened_at) * 24), 2) AS avg_hours FROM work_orders GROUP BY status
+  spark: >-
+    SELECT status, round(avg(timestampdiff(SECOND, opened_at, closed_at) / 3600), 2) AS avg_hours FROM work_orders GROUP BY status
+
+- id: date-plus-fraction
+  topic: dates
+  trap: adding a fraction of a day
+  oracle: >-
+    SELECT reading_id, read_at + 1/24 AS an_hour_later, read_at - 7 AS week_before FROM readings
+  spark: >-
+    SELECT reading_id, read_at + INTERVAL 1 HOUR AS an_hour_later, read_at - INTERVAL 7 DAY AS week_before FROM readings
+
+- id: trunc-day-filter
+  topic: dates
+  trap: TRUNC(date) compared with a DATE literal
+  oracle: >-
+    SELECT COUNT(*) AS n FROM work_orders WHERE TRUNC(opened_at) BETWEEN DATE '2024-02-01' AND DATE '2024-02-29'
+  spark: >-
+    SELECT COUNT(*) AS n FROM work_orders WHERE date_trunc('DAY', opened_at) BETWEEN TIMESTAMP_NTZ '2024-02-01' AND TIMESTAMP_NTZ '2024-02-29'
+
+- id: between-date-time
+  topic: dates
+  trap: a DATE upper bound means midnight
+  oracle: >-
+    SELECT order_id FROM work_orders WHERE opened_at BETWEEN TO_DATE('2024-01-31', 'YYYY-MM-DD') AND TO_DATE('2024-04-30', 'YYYY-MM-DD')
+  spark: >-
+    SELECT order_id FROM work_orders WHERE opened_at BETWEEN TIMESTAMP_NTZ '2024-01-31 00:00:00' AND TIMESTAMP_NTZ '2024-04-30 00:00:00'
+
+- id: add-months-end
+  topic: dates
+  trap: the last day of a month stays the last day
+  oracle: >-
+    SELECT meter_id, ADD_MONTHS(installed_on, 1) AS due FROM meters
+  spark: >-
+    SELECT meter_id, CASE WHEN to_date(installed_on) = last_day(installed_on) THEN last_day(add_months(installed_on, 1)) ELSE add_months(installed_on, 1) END AS due FROM meters
+
+- id: add-months-time
+  topic: dates
+  trap: ADD_MONTHS keeps the time of day
+  oracle: >-
+    SELECT order_id, ADD_MONTHS(opened_at, -3) AS earlier FROM work_orders WHERE opened_at <> LAST_DAY(opened_at)
+  spark: >-
+    SELECT order_id, opened_at - INTERVAL 3 MONTH AS earlier FROM work_orders WHERE date_trunc('DAY', opened_at) <> last_day(opened_at)
+
+- id: last-day-time
+  topic: dates
+  trap: LAST_DAY keeps the time of day
+  oracle: >-
+    SELECT order_id, LAST_DAY(opened_at) AS month_end FROM work_orders
+  spark: >-
+    SELECT order_id, cast(last_day(opened_at) AS TIMESTAMP_NTZ) + (opened_at - date_trunc('DAY', opened_at)) AS month_end FROM work_orders
+
+- id: months-between
+  topic: dates
+  trap: MONTHS_BETWEEN with fractions
+  oracle: >-
+    SELECT meter_id, ROUND(MONTHS_BETWEEN(removed_on, installed_on), 4) AS months FROM meters WHERE removed_on IS NOT NULL
+  spark: >-
+    SELECT meter_id, round(months_between(removed_on, installed_on), 4) AS months FROM meters WHERE removed_on IS NOT NULL
+
+- id: trunc-iso-week
+  topic: dates
+  trap: TRUNC to the ISO week and the quarter
+  oracle: >-
+    SELECT TRUNC(read_at, 'IW') AS week, TRUNC(read_at, 'Q') AS quarter, COUNT(*) AS n FROM readings GROUP BY TRUNC(read_at, 'IW'), TRUNC(read_at, 'Q')
+  spark: >-
+    SELECT date_trunc('WEEK', read_at) AS week, date_trunc('QUARTER', read_at) AS quarter, COUNT(*) AS n FROM readings GROUP BY 1, 2
+
+- id: trunc-hour
+  topic: dates
+  trap: TRUNC to the hour
+  oracle: >-
+    SELECT TRUNC(read_at, 'HH24') AS h, SUM(usage_kwh) AS kwh FROM readings GROUP BY TRUNC(read_at, 'HH24')
+  spark: >-
+    SELECT date_trunc('HOUR', read_at) AS h, SUM(usage_kwh) AS kwh FROM readings GROUP BY 1
+
+- id: next-day
+  topic: dates
+  trap: the next Friday, time of day kept
+  oracle: >-
+    SELECT order_id, NEXT_DAY(opened_at, 'FRIDAY') AS friday FROM work_orders
+  spark: >-
+    SELECT order_id, cast(next_day(opened_at, 'FRIDAY') AS TIMESTAMP_NTZ) + (opened_at - date_trunc('DAY', opened_at)) AS friday FROM work_orders
+
+- id: round-date
+  topic: dates
+  trap: ROUND on a date goes to the nearest day
+  oracle: >-
+    SELECT reading_id, ROUND(read_at) AS nearest_day FROM readings
+  spark: >-
+    SELECT reading_id, date_trunc('DAY', read_at + INTERVAL 12 HOUR) AS nearest_day FROM readings
+
+- id: extract-parts
+  topic: dates
+  trap: EXTRACT year and month
+  oracle: >-
+    SELECT EXTRACT(YEAR FROM signup_date) AS y, EXTRACT(MONTH FROM signup_date) AS m, COUNT(*) AS n FROM customers GROUP BY EXTRACT(YEAR FROM signup_date), EXTRACT(MONTH FROM signup_date) ORDER BY y, m
+  spark: >-
+    SELECT extract(YEAR FROM signup_date) AS y, extract(MONTH FROM signup_date) AS m, COUNT(*) AS n FROM customers GROUP BY 1, 2 ORDER BY y, m
+
+- id: interval-literal
+  topic: dates
+  trap: a compound INTERVAL literal
+  oracle: >-
+    SELECT order_id, opened_at + INTERVAL '1 12' DAY TO HOUR AS deadline FROM work_orders
+  spark: >-
+    SELECT order_id, opened_at + INTERVAL '1 12' DAY TO HOUR AS deadline FROM work_orders
+
+- id: fiscal-year
+  topic: dates
+  trap: a fiscal year that starts in October
+  oracle: >-
+    SELECT TO_CHAR(ADD_MONTHS(TRUNC(opened_at, 'MM'), 3), 'YYYY') AS fy, COUNT(*) AS n FROM work_orders GROUP BY TO_CHAR(ADD_MONTHS(TRUNC(opened_at, 'MM'), 3), 'YYYY')
+  spark: >-
+    SELECT cast(year(add_months(opened_at, 3)) AS STRING) AS fy, COUNT(*) AS n FROM work_orders GROUP BY 1
+
+- id: to-char-minutes
+  topic: formats
+  trap: MI is minutes and MM is months
+  oracle: >-
+    SELECT reading_id, TO_CHAR(read_at, 'YYYY-MM-DD HH24:MI:SS') AS t FROM readings
+  spark: >-
+    SELECT reading_id, date_format(read_at, 'yyyy-MM-dd HH:mm:ss') AS t FROM readings
+
+- id: to-char-month-name
+  topic: formats
+  trap: MONTH is padded with blanks, FM takes them away
+  oracle: >-
+    SELECT customer_id, TO_CHAR(signup_date, 'FMMonth DD, YYYY') AS nice FROM customers
+  spark: >-
+    SELECT customer_id, date_format(signup_date, 'MMMM d, yyyy') AS nice FROM customers
+
+- id: to-char-mon-upper
+  topic: formats
+  trap: MON gives capitals
+  oracle: >-
+    SELECT TO_CHAR(opened_at, 'DD-MON-YY') AS d, COUNT(*) AS n FROM work_orders GROUP BY TO_CHAR(opened_at, 'DD-MON-YY')
+  spark: >-
+    SELECT upper(date_format(opened_at, 'dd-MMM-yy')) AS d, COUNT(*) AS n FROM work_orders GROUP BY 1
+
+- id: to-char-12h
+  topic: formats
+  trap: a twelve-hour clock with AM and PM
+  oracle: >-
+    SELECT order_id, TO_CHAR(opened_at, 'MM/DD/YYYY HH:MI AM') AS t FROM work_orders
+  spark: >-
+    SELECT order_id, date_format(opened_at, 'MM/dd/yyyy hh:mm a') AS t FROM work_orders
+
+- id: to-char-weekday
+  topic: formats
+  trap: D counts from Sunday, DY is upper case
+  oracle: >-
+    SELECT order_id, TO_CHAR(opened_at, 'DY') AS dy, TO_CHAR(opened_at, 'D') AS d FROM work_orders
+  spark: >-
+    SELECT order_id, upper(date_format(opened_at, 'E')) AS dy, cast(dayofweek(opened_at) AS STRING) AS d FROM work_orders
+
+- id: to-char-quarter
+  topic: formats
+  trap: the quarter and the day of the year
+  oracle: >-
+    SELECT order_id, TO_CHAR(opened_at, 'YYYY"-Q"Q') AS q, TO_CHAR(opened_at, 'DDD') AS doy FROM work_orders
+  spark: >-
+    SELECT order_id, concat(year(opened_at), '-Q', quarter(opened_at)) AS q, lpad(cast(dayofyear(opened_at) AS STRING), 3, '0') AS doy FROM work_orders
+
+- id: to-char-money
+  topic: formats
+  trap: a number format, with its leading blank
+  oracle: >-
+    SELECT order_id, TO_CHAR(labor_cost, 'FM999,990.00') AS cost FROM work_orders
+  spark: >-
+    SELECT order_id, format_number(labor_cost, 2) AS cost FROM work_orders
+
+- id: to-char-number-plain
+  topic: formats
+  trap: a plain number loses its trailing zeros
+  oracle: >-
+    SELECT tech_id, 'rate ' || TO_CHAR(bonus_pct) AS r FROM technicians WHERE bonus_pct >= 1
+  spark: >-
+    SELECT tech_id, concat('rate ', regexp_replace(regexp_replace(cast(bonus_pct AS STRING), '0+$', ''), '\\.$', '')) AS r FROM technicians WHERE bonus_pct >= 1
+
+- id: to-date-parse
+  topic: formats
+  trap: parsing a date written another way
+  oracle: >-
+    SELECT order_id FROM work_orders WHERE opened_at >= TO_DATE('15/03/2024 06:30', 'DD/MM/YYYY HH24:MI')
+  spark: >-
+    SELECT order_id FROM work_orders WHERE opened_at >= TIMESTAMP_NTZ '2024-03-15 06:30:00'
+
+- id: to-number-text
+  topic: formats
+  trap: text cut out and turned into a number
+  oracle: >-
+    SELECT meter_id, TO_NUMBER(SUBSTR(serial_no, 2, 3)) + 1 AS next_no FROM meters
+  spark: >-
+    SELECT meter_id, cast(substr(serial_no, 2, 3) AS INT) + 1 AS next_no FROM meters
+
+- id: seconds-of-day
+  topic: formats
+  trap: SSSSS is seconds since midnight
+  oracle: >-
+    SELECT reading_id, TO_NUMBER(TO_CHAR(read_at, 'SSSSS')) AS sec FROM readings
+  spark: >-
+    SELECT reading_id, hour(read_at) * 3600 + minute(read_at) * 60 + second(read_at) AS sec FROM readings
+
+- id: round-half
+  topic: numbers
+  trap: halves round away from zero, negatives too
+  oracle: >-
+    SELECT order_id, ROUND(parts_cost, 1) AS r1, ROUND(parts_cost) AS r0, ROUND(labor_cost, -1) AS r10 FROM work_orders
+  spark: >-
+    SELECT order_id, round(parts_cost, 1) AS r1, round(parts_cost) AS r0, round(labor_cost, -1) AS r10 FROM work_orders
+
+- id: trunc-number
+  topic: numbers
+  trap: TRUNC on a number cuts towards zero
+  oracle: >-
+    SELECT order_id, TRUNC(parts_cost) AS t0, TRUNC(labor_cost, 1) AS t1 FROM work_orders
+  spark: >-
+    SELECT order_id, cast(parts_cost AS BIGINT) AS t0, sign(labor_cost) * floor(abs(labor_cost) * 10) / 10 AS t1 FROM work_orders
+
+- id: mod-negative
+  topic: numbers
+  trap: MOD keeps the sign of the first number
+  oracle: >-
+    SELECT order_id, MOD(FLOOR(labor_cost), 7) AS m FROM work_orders
+  spark: >-
+    SELECT order_id, mod(floor(labor_cost), 7) AS m FROM work_orders
+
+- id: mod-zero
+  topic: numbers
+  trap: MOD by zero returns the number, Spark raises an error
+  oracle: >-
+    SELECT reading_id, MOD(reading_id, MOD(reading_id, 3)) AS m FROM readings
+  spark: >-
+    SELECT reading_id, CASE WHEN mod(reading_id, 3) = 0 THEN reading_id ELSE mod(reading_id, mod(reading_id, 3)) END AS m FROM readings
+
+- id: divide-guard
+  topic: numbers
+  trap: NULLIF as a guard against dividing by zero
+  oracle: >-
+    SELECT meter_id, SUM(usage_kwh) / NULLIF(COUNT(reader_note), 0) AS per_note FROM readings GROUP BY meter_id
+  spark: >-
+    SELECT meter_id, SUM(usage_kwh) / nullif(COUNT(reader_note), 0) AS per_note FROM readings GROUP BY meter_id
+
+- id: integer-divide
+  topic: numbers
+  trap: integers divide with a fraction
+  oracle: >-
+    SELECT status, COUNT(*) / 7 AS weekly, TRUNC(COUNT(*) / 7) AS whole FROM work_orders GROUP BY status
+  spark: >-
+    SELECT status, COUNT(*) / 7 AS weekly, floor(COUNT(*) / 7) AS whole FROM work_orders GROUP BY status
+
+- id: power-sqrt
+  topic: numbers
+  trap: arithmetic functions side by side
+  oracle: >-
+    SELECT tech_id, ROUND(POWER(hourly_rate, 2), 2) AS p, ROUND(SQRT(ABS(hourly_rate)), 4) AS s, SIGN(hourly_rate) AS g FROM technicians
+  spark: >-
+    SELECT tech_id, round(power(hourly_rate, 2), 2) AS p, round(sqrt(abs(hourly_rate)), 4) AS s, sign(hourly_rate) AS g FROM technicians
+
+- id: width-bucket
+  topic: numbers
+  trap: a histogram with WIDTH_BUCKET
+  oracle: >-
+    SELECT WIDTH_BUCKET(usage_kwh, 0, 1000, 5) AS b, COUNT(*) AS n FROM readings GROUP BY WIDTH_BUCKET(usage_kwh, 0, 1000, 5)
+  spark: >-
+    SELECT width_bucket(usage_kwh, 0, 1000, 5) AS b, COUNT(*) AS n FROM readings GROUP BY 1
+
+- id: outer-plus
+  topic: joins
+  trap: the old (+) outer join
+  oracle: >-
+    SELECT c.customer_id, m.meter_id FROM customers c, meters m WHERE c.customer_id = m.customer_id(+)
+  spark: >-
+    SELECT c.customer_id, m.meter_id FROM customers c LEFT JOIN meters m ON c.customer_id = m.customer_id
+
+- id: outer-plus-filter
+  topic: joins
+  trap: (+) on a filter belongs to the join
+  oracle: >-
+    SELECT c.customer_id, m.meter_id FROM customers c, meters m WHERE c.customer_id = m.customer_id(+) AND m.meter_type(+) = 'GAS'
+  spark: >-
+    SELECT c.customer_id, m.meter_id FROM customers c LEFT JOIN meters m ON c.customer_id = m.customer_id AND m.meter_type = 'GAS'
+
+- id: outer-plus-chain
+  topic: joins
+  trap: three tables in a chain of (+)
+  oracle: >-
+    SELECT m.meter_id, o.order_id, t.tech_name FROM meters m, work_orders o, technicians t WHERE m.meter_id = o.meter_id(+) AND o.tech_id = t.tech_id(+) AND m.multiplier > 1
+  spark: >-
+    SELECT m.meter_id, o.order_id, t.tech_name FROM meters m LEFT JOIN work_orders o ON m.meter_id = o.meter_id LEFT JOIN technicians t ON o.tech_id = t.tech_id WHERE m.multiplier > 1
+
+- id: outer-plus-null-test
+  topic: joins
+  trap: an anti-join written with (+)
+  oracle: >-
+    SELECT m.meter_id FROM meters m, work_orders o WHERE m.meter_id = o.meter_id(+) AND o.order_id IS NULL
+  spark: >-
+    SELECT m.meter_id FROM meters m LEFT JOIN work_orders o ON m.meter_id = o.meter_id WHERE o.order_id IS NULL
+
+- id: not-in-null
+  topic: joins
+  trap: NOT IN with a null in the list returns nothing
+  oracle: >-
+    SELECT tech_id FROM technicians WHERE tech_id NOT IN (SELECT manager_id FROM technicians)
+  spark: >-
+    SELECT tech_id FROM technicians WHERE tech_id NOT IN (SELECT manager_id FROM technicians)
+
+- id: correlated-max
+  topic: joins
+  trap: the latest reading for each meter
+  oracle: >-
+    SELECT r.meter_id, r.reading_id FROM readings r WHERE r.read_at = (SELECT MAX(x.read_at) FROM readings x WHERE x.meter_id = r.meter_id)
+  spark: >-
+    SELECT r.meter_id, r.reading_id FROM readings r WHERE r.read_at = (SELECT MAX(x.read_at) FROM readings x WHERE x.meter_id = r.meter_id)
+
+- id: scalar-subquery
+  topic: joins
+  trap: a scalar subquery with an implicit empty result
+  oracle: >-
+    SELECT c.customer_id, (SELECT COUNT(*) FROM meters m WHERE m.customer_id = c.customer_id) AS meters, (SELECT MAX(m.multiplier) FROM meters m WHERE m.customer_id = c.customer_id) AS top FROM customers c
+  spark: >-
+    SELECT c.customer_id, (SELECT COUNT(*) FROM meters m WHERE m.customer_id = c.customer_id) AS meters, (SELECT MAX(m.multiplier) FROM meters m WHERE m.customer_id = c.customer_id) AS top FROM customers c
+
+- id: multi-column-in
+  topic: joins
+  trap: several columns IN a subquery
+  oracle: >-
+    SELECT order_id FROM work_orders WHERE (meter_id, opened_at) IN (SELECT meter_id, MIN(opened_at) FROM work_orders GROUP BY meter_id)
+  spark: >-
+    SELECT order_id FROM work_orders WHERE (meter_id, opened_at) IN (SELECT meter_id, MIN(opened_at) FROM work_orders GROUP BY meter_id)
+
+- id: rownum-top
+  topic: limits
+  trap: the classic top-N with ROWNUM around an ordered query
+  oracle: >-
+    SELECT * FROM (SELECT reading_id, usage_kwh FROM readings WHERE usage_kwh IS NOT NULL ORDER BY usage_kwh DESC, reading_id) WHERE ROWNUM <= 5
+  spark: >-
+    SELECT reading_id, usage_kwh FROM readings WHERE usage_kwh IS NOT NULL ORDER BY usage_kwh DESC, reading_id LIMIT 5
+
+- id: rownum-top-nulls
+  topic: limits
+  trap: the same, but nulls come first and fill the top
+  oracle: >-
+    SELECT order_id, parts_cost FROM (SELECT order_id, parts_cost FROM work_orders ORDER BY parts_cost DESC, order_id) WHERE ROWNUM <= 12
+  spark: >-
+    SELECT order_id, parts_cost FROM work_orders ORDER BY parts_cost DESC NULLS FIRST, order_id LIMIT 12
+
+- id: rownum-page
+  topic: limits
+  trap: paging with a nested ROWNUM
+  oracle: >-
+    SELECT customer_id, full_name FROM (SELECT a.*, ROWNUM AS rn FROM (SELECT customer_id, full_name FROM customers ORDER BY full_name, customer_id) a WHERE ROWNUM <= 10) WHERE rn > 5
+  spark: >-
+    SELECT customer_id, full_name FROM customers ORDER BY full_name, customer_id LIMIT 5 OFFSET 5
+
+- id: fetch-first
+  topic: limits
+  trap: FETCH FIRST with an offset
+  oracle: >-
+    SELECT tech_id, hourly_rate FROM technicians ORDER BY hourly_rate DESC, tech_id OFFSET 2 ROWS FETCH NEXT 4 ROWS ONLY
+  spark: >-
+    SELECT tech_id, hourly_rate FROM technicians ORDER BY hourly_rate DESC NULLS FIRST, tech_id LIMIT 4 OFFSET 2
+
+- id: fetch-with-ties
+  topic: limits
+  trap: WITH TIES keeps equal rows
+  oracle: >-
+    SELECT reading_id, usage_kwh FROM readings WHERE usage_kwh IS NOT NULL ORDER BY usage_kwh DESC FETCH FIRST 6 ROWS WITH TIES
+  spark: >-
+    SELECT reading_id, usage_kwh FROM (SELECT reading_id, usage_kwh, rank() OVER (ORDER BY usage_kwh DESC) AS r FROM readings WHERE usage_kwh IS NOT NULL) WHERE r <= 6
+
+- id: rownum-dual-rows
+  topic: limits
+  trap: making rows out of nothing
+  oracle: >-
+    SELECT LEVEL AS n, DATE '2024-01-01' + LEVEL - 1 AS d FROM dual CONNECT BY LEVEL <= 10
+  spark: >-
+    SELECT id AS n, TIMESTAMP_NTZ '2024-01-01 00:00:00' + make_interval(0, 0, 0, id - 1) AS d FROM (SELECT explode(sequence(1, 10)) AS id)
+
+- id: calendar-left-join
+  topic: limits
+  trap: a generated calendar joined to the data
+  oracle: >-
+    SELECT c.m, COUNT(o.order_id) AS n FROM (SELECT ADD_MONTHS(DATE '2024-01-01', LEVEL - 1) AS m FROM dual CONNECT BY LEVEL <= 12) c LEFT JOIN work_orders o ON TRUNC(o.opened_at, 'MM') = c.m GROUP BY c.m ORDER BY c.m
+  spark: >-
+    SELECT c.m, COUNT(o.order_id) AS n FROM (SELECT explode(sequence(TIMESTAMP_NTZ '2024-01-01 00:00:00', TIMESTAMP_NTZ '2024-12-01 00:00:00', INTERVAL 1 MONTH)) AS m) c LEFT JOIN work_orders o ON date_trunc('MONTH', o.opened_at) = c.m GROUP BY c.m ORDER BY c.m
+
+- id: connect-by-level
+  topic: hierarchy
+  trap: a tree with its depth
+  oracle: >-
+    SELECT tech_id, LEVEL AS depth FROM technicians START WITH manager_id IS NULL CONNECT BY PRIOR tech_id = manager_id
+  spark: >-
+    WITH RECURSIVE t(tech_id, depth) AS (SELECT tech_id, 1 FROM technicians WHERE manager_id IS NULL UNION ALL SELECT c.tech_id, t.depth + 1 FROM technicians c JOIN t ON c.manager_id = t.tech_id) SELECT tech_id, depth FROM t
+
+- id: connect-by-path
+  topic: hierarchy
+  trap: the path from the root as text
+  oracle: >-
+    SELECT tech_id, SYS_CONNECT_BY_PATH(tech_id, '/') AS path FROM technicians START WITH manager_id IS NULL CONNECT BY PRIOR tech_id = manager_id
+  spark: >-
+    WITH RECURSIVE t(tech_id, path) AS (SELECT tech_id, concat('/', cast(tech_id AS STRING)) FROM technicians WHERE manager_id IS NULL UNION ALL SELECT c.tech_id, concat(t.path, '/', cast(c.tech_id AS STRING)) FROM technicians c JOIN t ON c.manager_id = t.tech_id) SELECT tech_id, path FROM t
+
+- id: connect-by-root
+  topic: hierarchy
+  trap: every person with the head of their tree
+  oracle: >-
+    SELECT CONNECT_BY_ROOT tech_name AS head, COUNT(*) AS team FROM technicians START WITH manager_id IS NULL CONNECT BY PRIOR tech_id = manager_id GROUP BY CONNECT_BY_ROOT tech_name
+  spark: >-
+    WITH RECURSIVE t(tech_id, head) AS (SELECT tech_id, tech_name FROM technicians WHERE manager_id IS NULL UNION ALL SELECT c.tech_id, t.head FROM technicians c JOIN t ON c.manager_id = t.tech_id) SELECT head, COUNT(*) AS team FROM t GROUP BY head
+
+- id: connect-by-up
+  topic: hierarchy
+  trap: walking up from one person to the top
+  oracle: >-
+    SELECT tech_id, LEVEL AS steps FROM technicians START WITH tech_id = 14 CONNECT BY PRIOR manager_id = tech_id
+  spark: >-
+    WITH RECURSIVE t(tech_id, manager_id, steps) AS (SELECT tech_id, manager_id, 1 FROM technicians WHERE tech_id = 14 UNION ALL SELECT p.tech_id, p.manager_id, t.steps + 1 FROM technicians p JOIN t ON p.tech_id = t.manager_id) SELECT tech_id, steps FROM t
+
+- id: connect-by-leaf
+  topic: hierarchy
+  trap: only the people without a team
+  oracle: >-
+    SELECT tech_id FROM technicians WHERE CONNECT_BY_ISLEAF = 1 START WITH manager_id IS NULL CONNECT BY PRIOR tech_id = manager_id
+  spark: >-
+    SELECT t.tech_id FROM technicians t WHERE NOT EXISTS (SELECT 1 FROM technicians c WHERE c.manager_id = t.tech_id)
+
+- id: connect-by-filter
+  topic: hierarchy
+  trap: WHERE is applied after the tree is walked
+  oracle: >-
+    SELECT tech_id, LEVEL AS depth FROM technicians WHERE region = 'NORTH' START WITH manager_id IS NULL CONNECT BY PRIOR tech_id = manager_id
+  spark: >-
+    WITH RECURSIVE t(tech_id, region, depth) AS (SELECT tech_id, region, 1 FROM technicians WHERE manager_id IS NULL UNION ALL SELECT c.tech_id, c.region, t.depth + 1 FROM technicians c JOIN t ON c.manager_id = t.tech_id) SELECT tech_id, depth FROM t WHERE region = 'NORTH'
+
+- id: listagg-order
+  topic: aggregates
+  trap: LISTAGG with an order
+  oracle: >-
+    SELECT meter_id, LISTAGG(status, ',') WITHIN GROUP (ORDER BY opened_at, order_id) AS history FROM work_orders GROUP BY meter_id
+  spark: >-
+    SELECT meter_id, array_join(transform(array_sort(collect_list(struct(opened_at, order_id, status))), x -> x.status), ',') AS history FROM work_orders GROUP BY meter_id
+
+- id: listagg-nulls
+  topic: aggregates
+  trap: LISTAGG skips nulls and gives null when nothing is left
+  oracle: >-
+    SELECT tech_id, LISTAGG(summary, ' | ') WITHIN GROUP (ORDER BY order_id) AS notes FROM work_orders GROUP BY tech_id
+  spark: >-
+    SELECT tech_id, nullif(array_join(transform(array_sort(collect_list(CASE WHEN summary IS NOT NULL THEN struct(order_id, summary) END)), x -> x.summary), ' | '), '') AS notes FROM work_orders GROUP BY tech_id
+
+- id: listagg-distinct
+  topic: aggregates
+  trap: LISTAGG of distinct values
+  oracle: >-
+    SELECT tech_id, LISTAGG(DISTINCT status, ',') WITHIN GROUP (ORDER BY status) AS seen FROM work_orders GROUP BY tech_id
+  spark: >-
+    SELECT tech_id, array_join(array_sort(collect_set(status)), ',') AS seen FROM work_orders GROUP BY tech_id
+
+- id: keep-first
+  topic: aggregates
+  trap: 'KEEP (DENSE_RANK FIRST): the value at the earliest date'
+  oracle: >-
+    SELECT meter_id, MAX(usage_kwh) KEEP (DENSE_RANK FIRST ORDER BY read_at) AS first_kwh, MIN(usage_kwh) KEEP (DENSE_RANK LAST ORDER BY read_at) AS last_kwh FROM readings GROUP BY meter_id
+  spark: >-
+    SELECT meter_id, MAX(CASE WHEN a = 1 THEN usage_kwh END) AS first_kwh, MIN(CASE WHEN z = 1 THEN usage_kwh END) AS last_kwh FROM (SELECT *, dense_rank() OVER (PARTITION BY meter_id ORDER BY read_at) AS a, dense_rank() OVER (PARTITION BY meter_id ORDER BY read_at DESC) AS z FROM readings) GROUP BY meter_id
+
+- id: median-group
+  topic: aggregates
+  trap: MEDIAN for each group
+  oracle: >-
+    SELECT meter_type, MEDIAN(multiplier) AS mid FROM meters GROUP BY meter_type
+  spark: >-
+    SELECT meter_type, median(multiplier) AS mid FROM meters GROUP BY meter_type
+
+- id: rollup-grouping
+  topic: aggregates
+  trap: ROLLUP with GROUPING to label the totals
+  oracle: >-
+    SELECT DECODE(GROUPING(meter_type), 1, 'ALL', meter_type) AS t, COUNT(*) AS n FROM meters GROUP BY ROLLUP(meter_type)
+  spark: >-
+    SELECT CASE WHEN grouping(meter_type) = 1 THEN 'ALL' ELSE meter_type END AS t, COUNT(*) AS n FROM meters GROUP BY ROLLUP(meter_type)
+
+- id: grouping-sets
+  topic: aggregates
+  trap: GROUPING SETS with a grand total
+  oracle: >-
+    SELECT status, EXTRACT(YEAR FROM opened_at) AS y, COUNT(*) AS n FROM work_orders GROUP BY GROUPING SETS ((status, EXTRACT(YEAR FROM opened_at)), (status), ())
+  spark: >-
+    SELECT status, y, COUNT(*) AS n FROM (SELECT status, year(opened_at) AS y FROM work_orders) GROUP BY GROUPING SETS ((status, y), (status), ())
+
+- id: pivot-status
+  topic: aggregates
+  trap: PIVOT with named columns
+  oracle: >-
+    SELECT * FROM (SELECT tech_id, status FROM work_orders WHERE tech_id IS NOT NULL) PIVOT (COUNT(*) FOR status IN ('OPEN' AS open_cnt, 'DONE' AS done_cnt, 'HOLD' AS hold_cnt))
+  spark: >-
+    SELECT tech_id, count_if(status = 'OPEN') AS open_cnt, count_if(status = 'DONE') AS done_cnt, count_if(status = 'HOLD') AS hold_cnt FROM work_orders WHERE tech_id IS NOT NULL GROUP BY tech_id
+
+- id: sum-empty
+  topic: aggregates
+  trap: the sum over no rows is null, the count is zero
+  oracle: >-
+    SELECT SUM(labor_cost) AS s, COUNT(*) AS n, NVL(MAX(labor_cost), -1) AS m FROM work_orders WHERE status = 'NONE'
+  spark: >-
+    SELECT SUM(labor_cost) AS s, COUNT(*) AS n, coalesce(MAX(labor_cost), -1) AS m FROM work_orders WHERE status = 'NONE'
+
+- id: having-ratio
+  topic: aggregates
+  trap: a conditional ratio in HAVING
+  oracle: >-
+    SELECT meter_id, ROUND(100 * SUM(CASE estimated WHEN 'Y' THEN 1 END) / COUNT(*), 1) AS pct FROM readings GROUP BY meter_id HAVING SUM(CASE estimated WHEN 'Y' THEN 1 END) / COUNT(*) > 0.5
+  spark: >-
+    SELECT meter_id, round(100 * SUM(CASE estimated WHEN 'Y' THEN 1 END) / COUNT(*), 1) AS pct FROM readings GROUP BY meter_id HAVING SUM(CASE estimated WHEN 'Y' THEN 1 END) / COUNT(*) > 0.5
+
+- id: row-number-nulls
+  topic: windows
+  trap: the first row of each group when nulls sort last
+  oracle: >-
+    SELECT order_id FROM (SELECT order_id, ROW_NUMBER() OVER (PARTITION BY meter_id ORDER BY closed_at, order_id) AS rn FROM work_orders) WHERE rn = 1
+  spark: >-
+    SELECT order_id FROM (SELECT order_id, row_number() OVER (PARTITION BY meter_id ORDER BY closed_at NULLS LAST, order_id) AS rn FROM work_orders) WHERE rn = 1
+
+- id: rank-desc-nulls
+  topic: windows
+  trap: ranking downwards puts nulls on top
+  oracle: >-
+    SELECT customer_id, RANK() OVER (ORDER BY credit_limit DESC) AS r, DENSE_RANK() OVER (ORDER BY credit_limit DESC) AS dr FROM customers
+  spark: >-
+    SELECT customer_id, rank() OVER (ORDER BY credit_limit DESC NULLS FIRST) AS r, dense_rank() OVER (ORDER BY credit_limit DESC NULLS FIRST) AS dr FROM customers
+
+- id: running-total
+  topic: windows
+  trap: a running total by rows
+  oracle: >-
+    SELECT reading_id, SUM(usage_kwh) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id ROWS UNBOUNDED PRECEDING) AS total FROM readings
+  spark: >-
+    SELECT reading_id, SUM(usage_kwh) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id ROWS UNBOUNDED PRECEDING) AS total FROM readings
+
+- id: lag-gap
+  topic: windows
+  trap: days since the reading before
+  oracle: >-
+    SELECT reading_id, read_at - LAG(read_at) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id) AS gap FROM readings
+  spark: >-
+    SELECT reading_id, timestampdiff(SECOND, LAG(read_at) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id), read_at) / 86400 AS gap FROM readings
+
+- id: last-value-ignore
+  topic: windows
+  trap: carrying the last known value forward
+  oracle: >-
+    SELECT reading_id, LAST_VALUE(usage_kwh IGNORE NULLS) OVER (PARTITION BY meter_id ORDER BY read_at, reading_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS known FROM readings
+  spark: >-
+    SELECT reading_id, last_value(usage_kwh) IGNORE NULLS OVER (PARTITION BY meter_id ORDER BY read_at, reading_id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS known FROM readings
+
+- id: ratio-to-report
+  topic: windows
+  trap: each row's share of its group
+  oracle: >-
+    SELECT tech_id, ROUND(RATIO_TO_REPORT(hourly_rate) OVER (PARTITION BY region), 4) AS share_ FROM technicians WHERE hourly_rate > 0
+  spark: >-
+    SELECT tech_id, round(hourly_rate / SUM(hourly_rate) OVER (PARTITION BY region), 4) AS share_ FROM technicians WHERE hourly_rate > 0
+
+- id: range-interval
+  topic: windows
+  trap: the total of the thirty days before each row
+  oracle: >-
+    SELECT reading_id, SUM(usage_kwh) OVER (PARTITION BY meter_id ORDER BY read_at RANGE BETWEEN 30 PRECEDING AND CURRENT ROW) AS month_kwh FROM readings
+  spark: >-
+    SELECT reading_id, SUM(usage_kwh) OVER (PARTITION BY meter_id ORDER BY read_at RANGE BETWEEN INTERVAL 30 DAY PRECEDING AND CURRENT ROW) AS month_kwh FROM readings
+
+- id: ntile-percent
+  topic: windows
+  trap: NTILE and PERCENT_RANK with nulls
+  oracle: >-
+    SELECT customer_id, NTILE(4) OVER (ORDER BY credit_limit, customer_id) AS q, ROUND(PERCENT_RANK() OVER (ORDER BY credit_limit), 4) AS p FROM customers
+  spark: >-
+    SELECT customer_id, ntile(4) OVER (ORDER BY credit_limit NULLS LAST, customer_id) AS q, round(percent_rank() OVER (ORDER BY credit_limit NULLS LAST), 4) AS p FROM customers
+
+- id: max-minus-row
+  topic: windows
+  trap: comparing a row with its group in one pass
+  oracle: >-
+    SELECT * FROM (SELECT order_id, labor_cost - AVG(labor_cost) OVER (PARTITION BY status) AS diff FROM work_orders) WHERE diff > 0
+  spark: >-
+    SELECT * FROM (SELECT order_id, labor_cost - AVG(labor_cost) OVER (PARTITION BY status) AS diff FROM work_orders) WHERE diff > 0
+
+- id: minus-nulls
+  topic: sets
+  trap: MINUS treats nulls as equal and removes duplicates
+  oracle: >-
+    SELECT segment, city FROM customers MINUS SELECT segment, city FROM customers WHERE credit_limit > 100
+  spark: >-
+    SELECT segment, city FROM customers EXCEPT SELECT segment, city FROM customers WHERE credit_limit > 100
+
+- id: union-null-type
+  topic: sets
+  trap: a null column in one half of a UNION
+  oracle: >-
+    SELECT tech_id AS id, hourly_rate AS v FROM technicians UNION ALL SELECT customer_id, NULL FROM customers WHERE credit_limit IS NULL
+  spark: >-
+    SELECT tech_id AS id, hourly_rate AS v FROM technicians UNION ALL SELECT customer_id, NULL FROM customers WHERE credit_limit IS NULL
+
+- id: dual-literal
+  topic: sets
+  trap: constants from DUAL next to real rows
+  oracle: >-
+    SELECT 'total' AS k, COUNT(*) AS n FROM meters UNION ALL SELECT 'limit', 100 FROM dual
+  spark: >-
+    SELECT 'total' AS k, COUNT(*) AS n FROM meters UNION ALL SELECT 'limit', 100
+
+- id: unpivot-costs
+  topic: sets
+  trap: UNPIVOT leaves out nulls
+  oracle: >-
+    SELECT order_id, kind, amount FROM work_orders UNPIVOT (amount FOR kind IN (parts_cost AS 'PARTS', labor_cost AS 'LABOR'))
+  spark: >-
+    SELECT order_id, 'PARTS' AS kind, parts_cost AS amount FROM work_orders WHERE parts_cost IS NOT NULL UNION ALL SELECT order_id, 'LABOR', labor_cost FROM work_orders WHERE labor_cost IS NOT NULL
+
+- id: with-chain
+  topic: sets
+  trap: a chain of WITH blocks with old habits in each
+  oracle: >-
+    WITH last_order AS (SELECT meter_id, MAX(opened_at) AS at FROM work_orders GROUP BY meter_id), stale AS (SELECT m.meter_id, m.serial_no, NVL(l.at, m.installed_on) AS at FROM meters m, last_order l WHERE m.meter_id = l.meter_id(+)) SELECT serial_no, TRUNC(DATE '2025-03-01' - at) AS days FROM stale WHERE at < DATE '2025-03-01' - 90
+  spark: >-
+    WITH last_order AS (SELECT meter_id, MAX(opened_at) AS at FROM work_orders GROUP BY meter_id), stale AS (SELECT m.meter_id, m.serial_no, coalesce(l.at, m.installed_on) AS at FROM meters m LEFT JOIN last_order l ON m.meter_id = l.meter_id) SELECT serial_no, floor(timestampdiff(SECOND, at, TIMESTAMP_NTZ '2025-03-01 00:00:00') / 86400) AS days FROM stale WHERE at < TIMESTAMP_NTZ '2025-03-01 00:00:00' - INTERVAL 90 DAY
+
+- id: report-mix
+  topic: sets
+  trap: a monthly report with five Oracle habits at once
+  oracle: >-
+    SELECT TO_CHAR(TRUNC(o.opened_at, 'MM'), 'MON YYYY') AS month, NVL(t.region, 'none') AS region, COUNT(*) AS n, ROUND(AVG(o.closed_at - o.opened_at), 1) AS avg_days, SUM(NVL(o.parts_cost, 0) + NVL(o.labor_cost, 0)) AS cost FROM work_orders o, technicians t WHERE o.tech_id = t.tech_id(+) AND o.status <> 'CANCELLED' GROUP BY TO_CHAR(TRUNC(o.opened_at, 'MM'), 'MON YYYY'), NVL(t.region, 'none')
+  spark: >-
+    SELECT upper(date_format(o.opened_at, 'MMM yyyy')) AS month, coalesce(t.region, 'none') AS region, COUNT(*) AS n, round(avg(timestampdiff(SECOND, o.opened_at, o.closed_at) / 86400), 1) AS avg_days, SUM(coalesce(o.parts_cost, 0) + coalesce(o.labor_cost, 0)) AS cost FROM work_orders o LEFT JOIN technicians t ON o.tech_id = t.tech_id WHERE o.status <> 'CANCELLED' GROUP BY 1, 2
