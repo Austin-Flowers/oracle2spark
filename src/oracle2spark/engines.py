@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import sys
 import time
@@ -79,6 +80,8 @@ class Spark:
             .getOrCreate()
         )
         self.session.sparkContext.setLogLevel("OFF")
+        for noisy in ("SQLQueryContextLogger", "DataFrameQueryContextLogger"):  # refused queries are results here
+            logging.getLogger(noisy).setLevel(logging.CRITICAL + 1)
         self._sessions: dict[tuple[str, int], Any] = {}
 
     def load(self, db: Database, seed: int) -> None:
